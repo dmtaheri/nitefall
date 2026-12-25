@@ -1,0 +1,86 @@
+NITEFALL — PRIVATE ADMIN DASHBOARD (LOCAL DEVELOPMENT)
+
+This incremental update assumes the existing rematch, mobile controls,
+anonymous sessions, reporting, blocking and session bans are installed.
+It changes no public HTML/CSS/JS and requires no new npm dependencies.
+
+SETUP
+1. Stop Node and the existing protected ngrok tunnel. Extract the ZIP into
+   the project folder (where server.js lives), replacing matching files.
+2. In pgAdmin as postgres, open Query Tool for the nitefall database,
+   open admin-setup.sql, press F5. This adds a limited moderator database
+   role and the moderation_actions table. Existing data remains intact.
+3. In PowerShell, create two different random secrets only if missing:
+
+$envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+foreach ($name in @("NITEFALL_ADMIN_PASSWORD","NITEFALL_ADMIN_DB_PASSWORD")) {
+    if (-not (Select-String -Path $envFile -Pattern "^$name=" -Quiet)) {
+        $secret = node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
+        Add-Content -Path $envFile -Value "`r`n$name=$secret"
+        Remove-Variable secret
+    }
+}
+
+4. Copy the DB password to the clipboard without printing it:
+$line = Get-Content $envFile | Where-Object { $_ -like 'NITEFALL_ADMIN_DB_PASSWORD=*' } | Select-Object -Last 1
+Set-Clipboard -Value ($line -replace '^NITEFALL_ADMIN_DB_PASSWORD=','')
+Remove-Variable line
+
+In pgAdmin's server tree, expand Login/Group Roles (refresh if needed).
+Right-click nitefall_moderator > Properties > Definition; paste the
+password there and Save. Do not alter the postgres or nitefall_app account.
+
+5. From PowerShell in the project folder:
+node tests/admin.cjs
+node tests/rematch.cjs
+node tests/bans.cjs
+node tests/reporting.cjs
+node "--env-file=$envFile" server.js
+
+Expected:
+Nitefall running at http://localhost:3000
+Private admin dashboard: http://127.0.0.1:3001 (local computer only)
+
+6. Copy the dashboard password to clipboard:
+$line = Get-Content $envFile | Where-Object { $_ -like 'NITEFALL_ADMIN_PASSWORD=*' } | Select-Object -Last 1
+Set-Clipboard -Value ($line -replace '^NITEFALL_ADMIN_PASSWORD=','')
+Remove-Variable line
+
+Open http://127.0.0.1:3001 ON YOUR COMPUTER, paste the password, sign in.
+Do not use localhost:3001 (the host is deliberately fixed to 127.0.0.1).
+After pasting, clear the clipboard if desired. Do not show or commit the key.
+The existing protected ngrok tunnel must continue targeting port 3000 only.
+Never tunnel port 3001. There are no admin routes on the public server.
+
+TEST
+- Open Nitefall on your computer and phone; connect and match.
+- In the dashboard, refresh and confirm counts; view report rows.
+- Find the phone's correct current session. Issue a 7-day test ban.
+- Confirm the phone disconnects and gets the ban screen within ~3 seconds.
+- Lift the ban in Bans, then press Check status on the phone.
+- Check Activity Log for both actions; confirm the report controls update
+  status without automatically issuing a ban.
+- Test that the ngrok public URL /api/overview has no admin data.
+- Sign out; protected data and mutations must reject unauthenticated requests.
+- Review git status and commit only after live testing; secrets remain outside Git.
+
+SCOPE AND LIMITATIONS
+- Actual aggregate counts reflect live server queue/conversations; the
+  dashboard distinguishes connected browsers and unique anonymous sessions.
+- Latest 100 rows per reports/sessions/bans/actions; total counts are
+  computed in PostgreSQL. No fake data, historical analytics, media
+  monitoring, SMS, revenue, or operating costs are provided yet.
+- Admin actions are logged atomically with writes. Prior direct SQL
+  changes are not in the dashboard history; audit rows are not an
+  immutable tamper-proof trail against a database administrator.
+- The local admin listener is separate, but runs in the same Node process.
+  It binds only 127.0.0.1 with strict Host/Origin checks, anti-CSRF token,
+  hashed in-memory single-admin session, HTTP-only SameSite cookie,
+  rate limiting and expiration. Local HTTP intentionally has no TLS.
+  This is not a production admin architecture. Do not expose it publicly.
+  Production needs separately isolated service, TLS, stronger auth/MFA,
+  monitoring and a full security review.
+- No IP bans, fingerprints, phone number or accounts are added for guests.
+  A session ban does not prevent creating a new anonymous session.
+- Automated tests use a real loopback HTTP listener and mocked database;
+  the actual PostgreSQL permissions and browser UI must be tested locally.

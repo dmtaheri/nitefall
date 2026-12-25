@@ -9,6 +9,8 @@ const { allowedSocketRequest, installSessions } = require('./sessions');
 const registerMatchmaking = require('./matchmaking');
 const { createBlockStore } = require('./blocks');
 const { createBanStore, enforceBans } = require('./bans');
+const { createAdminStore } = require('./admin-store');
+const { createAdminServer } = require('./admin-server');
 
 const PORT = 3000;
 
@@ -77,6 +79,36 @@ io.on('connection', socket => {
     });
 });
 
+async function startPrivateAdmin() {
+    const password = process.env.NITEFALL_ADMIN_PASSWORD;
+    const dbPassword = process.env.NITEFALL_ADMIN_DB_PASSWORD;
+    if (!password || !dbPassword) {
+        console.log('Private admin disabled: admin credentials not configured.');
+        return;
+    }
+    const adminPool = new Pool({host:'127.0.0.1',port:Number(process.env.PGPORT||5432),
+        database:'nitefall',user:'nitefall_moderator',password:dbPassword,max:3,
+        connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
+    adminPool.on('error', err=>console.error('Admin database connection error:',err.code||'database-error'));
+    try {
+        // Validate distinct credentials and restricted schema without exposing tokens.
+        await adminPool.query('SELECT id, last_seen_at FROM nitefall.sessions LIMIT 0');
+        await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
+        await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
+        await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io));
+        const privateServer=createAdminServer({password,store});
+        privateServer.on('error',err=>{
+            console.error('Private admin listener unavailable:',err.code||'listener-error');
+            adminPool.end().catch(()=>{});
+        });
+        privateServer.listen(3001,'127.0.0.1',()=>console.log('Private admin dashboard: http://127.0.0.1:3001 (local computer only)'));
+    } catch(err) {
+        console.error('Private admin unavailable:',err.code||err.message);
+        await adminPool.end().catch(()=>{});
+    }
+}
+
 async function start() {
     // Refuse to start if the restricted account cannot access the session table.
     await pool.query('SELECT id FROM nitefall.sessions LIMIT 0');
@@ -115,6 +147,7 @@ async function start() {
         console.log('Persistent blocks loaded');
         console.log('Session ban enforcement active');
         console.log(`Nitefall running at http://localhost:${PORT}`);
+        startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });
 }
 start().catch(async err => {

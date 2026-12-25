@@ -286,4 +286,14 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
     });
 }
 
+// Administrator-only aggregate snapshot; no message or media content.
+registerMatchmaking.getStats = function(io) {
+    const clients = io.of('/').sockets;
+    return {
+        connectedBrowsers: clients.size,
+        sessionIds: [...new Set([...clients.values()].map(sessionId).filter(Boolean))],
+        waiting: [...waiting.keys()].filter(id => clients.has(id)).length,
+        conversations: [...partners.entries()].filter(([id,match]) => clients.has(id) && clients.has(match.peer) && id < match.peer).length
+    };
+};
 module.exports = registerMatchmaking;

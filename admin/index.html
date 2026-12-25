@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Nitefall · Admin</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script defer src="/admin.js"></script>
+</head>
+<body>
+  <main id="login" class="login-wrap">
+    <section class="login-card">
+      <div class="brand">nitefall<span>.</span></div>
+      <p class="subtle">Private administration</p>
+      <h1>Admin sign in</h1>
+      <form id="login-form">
+        <label for="password">Administrator password</label>
+        <input id="password" type="password" autocomplete="current-password" maxlength="128" required autofocus>
+        <button class="primary wide" type="submit">Sign in</button>
+        <p class="error" id="login-error" role="alert"></p>
+      </form>
+      <p class="small">Local computer only · Do not share administrator credentials.</p>
+    </section>
+  </main>
+  <div id="dashboard" class="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand">nitefall<span>.</span></div><div class="subtle">Administration</div>
+      <nav aria-label="Dashboard sections">
+        <button data-tab="overview" class="selected">Overview</button>
+        <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
+        <button data-tab="sessions">Sessions</button>
+        <button data-tab="bans">Bans</button>
+        <button data-tab="activity">Activity log</button>
+      </nav>
+      <div class="local-tag"><span class="status-dot"></span> Local access only</div>
+      <button id="logout" class="quiet">Sign out</button>
+    </aside>
+    <main class="workspace">
+      <header class="topbar">
+        <div><h1 id="page-title">Overview</h1><p id="page-description" class="subtle">Live moderation and service activity</p></div>
+        <div class="toolbar"><span id="updated" class="subtle small" aria-live="polite"></span><button id="refresh">Refresh</button></div>
+      </header>
+      <p id="notice" class="notice" role="status" hidden></p>
+      <section id="overview" class="view">
+        <div class="metrics">
+          <article><span>Online sessions</span><strong id="online">—</strong><small>Distinct anonymous sessions</small></article>
+          <article><span>Active conversations</span><strong id="calls">—</strong><small>Matched pairs</small></article>
+          <article><span>Waiting now</span><strong id="waiting">—</strong><small>Searching browsers</small></article>
+          <article><span>Pending reports</span><strong id="pending">—</strong><small>Awaiting review</small></article>
+          <article><span>Active bans</span><strong id="active-bans">—</strong><small>Session restrictions</small></article>
+          <article><span>Database</span><strong id="database">—</strong><small id="browsers">Connected browsers: —</small></article>
+        </div>
+        <section class="panel"><div class="panel-head"><h2>Reports needing review</h2><button data-tab="reports" class="quiet">View reports →</button></div><div id="overview-reports" class="table-wrap"></div></section>
+        <section class="panel"><div class="panel-head"><h2>Recent administrator actions</h2><button data-tab="activity" class="quiet">View activity →</button></div><div id="overview-actions" class="table-wrap"></div></section>
+      </section>
+      <section id="reports" class="view" hidden>
+        <div class="panel"><div class="panel-head"><h2>Reports</h2><select id="report-filter" aria-label="Filter reports"><option value="all">All statuses</option><option value="pending">Pending</option><option value="actioned">Actioned</option><option value="dismissed">Dismissed</option></select></div><p class="panel-note">Latest 100, pending first. Reports are allegations; review before banning. No chat recording or transcript is available.</p><div id="report-table" class="table-wrap"></div></div>
+      </section>
+      <section id="sessions" class="view" hidden>
+        <div class="panel"><div class="panel-head"><h2>Anonymous sessions</h2><input id="session-search" placeholder="Search session ID" aria-label="Search recent session IDs"></div><p class="panel-note">Most recent 100 sessions by last seen. Online means a socket is connected, not necessarily an active call.</p><div id="session-table" class="table-wrap"></div></div>
+      </section>
+      <section id="bans" class="view" hidden>
+        <div class="panel"><div class="panel-head"><h2>Session restrictions</h2><button id="new-ban" class="primary">Issue ban</button></div><p class="panel-note">Active first, latest 100. Restrictions apply to sessions, not verified people. New cookies may bypass a ban.</p><div id="ban-table" class="table-wrap"></div></div>
+      </section>
+      <section id="activity" class="view" hidden>
+        <div class="panel"><div class="panel-head"><h2>Moderation activity</h2></div><p class="panel-note">Latest 100 actions recorded through this dashboard. Earlier manual SQL actions are not included.</p><div id="activity-table" class="table-wrap"></div></div>
+      </section>
+      <footer>Private local test · No video, audio or text message archives</footer>
+    </main>
+  </div>
+  <dialog id="ban-dialog">
+    <form id="ban-form">
+      <h2>Issue a session ban</h2>
+      <p class="subtle">This will end any active call for the selected session. Verify the ID before issuing.</p>
+      <label for="ban-session">Session ID</label><input id="ban-session" required maxlength="36" pattern="[0-9a-fA-F-]{36}" autocomplete="off">
+      <label for="ban-reason">Reason</label><select id="ban-reason"><option value="rule_violation">Rule violation</option><option value="safety">Safety violation</option><option value="test">Test</option><option value="other">Other</option></select>
+      <label for="ban-duration">Duration</label><select id="ban-duration"><option value="1">1 day</option><option value="7" selected>7 days</option><option value="30">30 days</option><option value="indefinite">Indefinite session restriction</option></select>
+      <p class="error" id="ban-error" role="alert"></p>
+      <div class="dialog-actions"><button type="button" id="cancel-ban">Cancel</button><button type="submit" class="danger" id="confirm-ban">Issue ban</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

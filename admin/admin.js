@@ -1,0 +1,108 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let csrf=null, data=null, activeTab='overview', busy=false, refreshBusy=false, generation=0;
+const tabs={
+ overview:['Overview','Live moderation and service activity'],
+ reports:['Reports','Review submissions from anonymous sessions'],
+ sessions:['Sessions','Inspect recent session activity'],
+ bans:['Bans','Manage temporary and indefinite session restrictions'],
+ activity:['Activity log','Administrator actions recorded by this dashboard']
+};
+const label=v=>String(v??'—').replaceAll('_',' ').replaceAll('-',' ');
+const dt=v=>v?new Date(v).toLocaleString():'—';
+function element(tag,text,cls){const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node}
+function pill(text,kind){return element('span',text,'pill '+(kind||''))}
+function idCell(v){return element('code',v||'—')}
+function button(text,fn,kind){const b=element('button',text,kind);b.type='button';b.addEventListener('click',fn);return b}
+function controls(...buttons){const div=element('div');for(const b of buttons)if(b)div.append(b);return div}
+function table(target,columns,rows){
+ const root=$(target);root.replaceChildren();
+ if(!rows.length){root.append(element('p','Nothing to display.','empty'));return}
+ const t=element('table'),head=element('thead'),hr=element('tr'),body=element('tbody');
+ columns.forEach(c=>hr.append(element('th',c)));head.append(hr);t.append(head);
+ rows.forEach(row=>{const tr=element('tr');row.forEach((value,i)=>{const td=element('td');if(i===row.length-1&&value instanceof HTMLElement&&value.tagName==='DIV')td.className='actions';if(value instanceof Node)td.append(value);else td.textContent=String(value??'—');tr.append(td)});body.append(tr)});
+ t.append(body);root.append(t);
+}
+async function api(route,body){
+ const options={credentials:'same-origin',cache:'no-store'};
+ if(body!==undefined)Object.assign(options,{method:'POST',headers:{'Content-Type':'application/json','X-Nitefall-Admin':'1',...(csrf?{'X-CSRF-Token':csrf}:{})},body:JSON.stringify(body)});
+ const r=await fetch('/api/'+route,options);let result={};
+ try{result=await r.json()}catch{}
+ if(!r.ok){if(r.status===401&&route!=='login')showLogin();throw Error(result.error||'Request failed ('+r.status+').')}
+ return result;
+}
+function notice(message='',error=false){const n=$('notice');n.hidden=!message;n.textContent=message;n.className='notice'+(error?' bad':'')}
+function showLogin(){generation++;csrf=null;data=null;$('dashboard').hidden=true;$('login').hidden=false;$('password').value='';if($('ban-dialog').open)$('ban-dialog').close();}
+function showDashboard(token){generation++;csrf=token;$('login').hidden=true;$('dashboard').hidden=false;notice();switchTab('overview');refresh()}
+function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(const key of Object.keys(tabs))$(key).hidden=key!==tab;
+ $('page-title').textContent=tabs[tab][0];$('page-description').textContent=tabs[tab][1];
+ for(const b of document.querySelectorAll('.sidebar [data-tab]'))b.classList.toggle('selected',b.dataset.tab===tab);
+ if(data)render();
+}
+function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
+function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
+function reportRows(items,full=false){return items.map(r=>{
+ const action=controls(
+  r.reported_session_id?button('Ban session',()=>openBan(r.reported_session_id)):null,
+  r.status!=='actioned'?button('Actioned',()=>review(r,'actioned')):null,
+  r.status!=='dismissed'?button('Dismiss',()=>review(r,'dismissed')):null,
+  r.status!=='pending'?button('Reopen',()=>review(r,'pending')):null);
+ return full?[idCell(r.id),label(r.reason),reportStatus(r.status),idCell(r.reporter_session_id),idCell(r.reported_session_id),dt(r.created_at),action]:
+ [label(r.reason),idCell(r.reported_session_id),dt(r.created_at),action];
+})}
+function activityRows(items){return items.map(a=>[label(a.action),idCell(a.session_id),idCell(a.report_id),label(a.reason),dt(a.created_at)])}
+function render(){
+ if(!data)return;const s=data.stats;
+ $('online').textContent=s.onlineSessions;$('calls').textContent=s.conversations;$('waiting').textContent=s.waiting;$('pending').textContent=s.pending_reports;$('active-bans').textContent=s.active_bans;$('database').textContent=s.database==='online'?'Online':'Unavailable';$('browsers').textContent='Connected browsers: '+s.connectedBrowsers;$('nav-pending').textContent=s.pending_reports||'';
+ if(activeTab==='overview'){
+  table('overview-reports',['Reason','Reported session','Received','Actions'],reportRows(data.reports.filter(r=>r.status==='pending').slice(0,5)));
+  table('overview-actions',['Action','Session','Report','Reason','Time'],activityRows(data.actions.slice(0,5)));
+ }else if(activeTab==='reports'){
+  const filter=$('report-filter').value;table('report-table',['Report ID','Reason','Status','Reporter session','Reported session','Received','Actions'],reportRows(data.reports.filter(r=>filter==='all'||r.status===filter),true));
+ }else if(activeTab==='sessions'){
+  const filter=$('session-search').value.trim().toLowerCase();
+  table('session-table',['Session ID','State','Last seen','Expires','Actions'],data.sessions.filter(r=>r.id.toLowerCase().includes(filter)).map(r=>{
+   const ban=data.bans.find(b=>b.session_id===r.id&&b.active);
+   const valid=!r.revoked_at&&Date.parse(r.expires_at)>Date.now();
+   return [idCell(r.id),r.online?pill('Online','good'):pill(valid?'Offline':'Expired'),dt(r.last_seen_at),dt(r.expires_at),controls(ban?button('Lift ban',()=>lift(ban)):valid?button('Ban',()=>openBan(r.id)):null)];
+  }));
+ }else if(activeTab==='bans'){
+  table('ban-table',['Session ID','Reason','Status','Issued','Expires','Actions'],data.bans.map(r=>[idCell(r.session_id),label(r.reason),banStatus(r),dt(r.created_at),r.expires_at?dt(r.expires_at):'Indefinite',controls(r.active?button('Lift ban',()=>lift(r)):null)]));
+ }else if(activeTab==='activity')table('activity-table',['Action','Session','Report','Reason','Time'],activityRows(data.actions));
+}
+async function refresh(){
+ if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
+ try{const result=await api('overview');if(ticket!==generation)return;data=result;render();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
+ finally{refreshBusy=false;$('refresh').disabled=false}
+}
+function openBan(id=''){
+ $('ban-session').value=id;$('ban-reason').value='rule_violation';$('ban-duration').value='7';$('ban-error').textContent='';$('ban-dialog').showModal();
+}
+async function mutate(route,body,success){if(busy)return;busy=true;
+ try{await api(route,body);notice(success)}
+ catch(e){notice(e.message,true)}
+ finally{busy=false;await refresh()}
+}
+async function lift(row){if(!confirm('Lift the restriction for session '+row.session_id+'?'))return;await mutate('lift',{sessionId:row.session_id},'Ban lifted. The user can check status to reconnect.')}
+async function review(row,status){if(!confirm('Mark report '+row.id+' as '+status+'? This does not issue a ban.'))return;await mutate('review',{reportId:row.id,status},'Report status updated.')}
+$('login-form').addEventListener('submit',async e=>{
+ e.preventDefault();const submit=e.currentTarget.querySelector('button');submit.disabled=true;$('login-error').textContent='';
+ try{const result=await api('login',{password:$('password').value});$('password').value='';showDashboard(result.csrf)}
+ catch(error){$('login-error').textContent=error.message;$('password').value=''}
+ finally{submit.disabled=false}
+});
+$('logout').addEventListener('click',async()=>{try{await api('logout',{});showLogin()}catch(e){if(csrf)notice(e.message,true)}});
+$('refresh').addEventListener('click',()=>{notice();refresh()});
+$('report-filter').addEventListener('change',render);$('session-search').addEventListener('input',render);
+$('new-ban').addEventListener('click',()=>openBan());
+$('cancel-ban').addEventListener('click',()=>$('ban-dialog').close());
+$('ban-form').addEventListener('submit',async e=>{
+ e.preventDefault();if(busy)return;busy=true;$('confirm-ban').disabled=true;$('ban-error').textContent='';
+ try{await api('ban',{sessionId:$('ban-session').value.trim(),reason:$('ban-reason').value,duration:$('ban-duration').value});if($('ban-dialog').open)$('ban-dialog').close();notice('Ban issued. Active sessions are disconnected on the next enforcement cycle.')}
+ catch(error){$('ban-error').textContent=error.message}
+ finally{busy=false;$('confirm-ban').disabled=false;await refresh()}
+});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
+setInterval(()=>{if(csrf&&!document.hidden&&!$('ban-dialog').open)refresh()},10000);
+api('session').then(r=>showDashboard(r.csrf)).catch(()=>showLogin());
