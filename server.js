@@ -61,7 +61,7 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
-    registerMatchmaking(io, socket);
+    registerMatchmaking(io, socket, pool);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
     }, remaining);
@@ -76,6 +76,12 @@ io.on('connection', socket => {
 async function start() {
     // Refuse to start if the restricted account cannot access the session table.
     await pool.query('SELECT id FROM nitefall.sessions LIMIT 0');
+    const reportCheck = await pool.query(
+        "SELECT bool_and(has_column_privilege('nitefall.reports', col, 'INSERT')) AS ready " +
+        "FROM unnest(ARRAY['id','match_id','reporter_session_id','reported_session_id','reason']) AS t(col)"
+    );
+    if (!reportCheck.rows[0]?.ready)
+        throw Object.assign(new Error('Report schema or privileges missing'), { code: 'REPORTS_SCHEMA_REQUIRED' });
     server.listen(PORT, '127.0.0.1', () => {
         console.log('PostgreSQL session storage connected');
         console.log(`Nitefall running at http://localhost:${PORT}`);

@@ -1,0 +1,55 @@
+Nitefall - Private test reporting update
+
+Built from the five source files you uploaded. Your ngrok host, STUN
+configuration, Chrome network status fix, anonymous sessions and UI remain
+intact. This replaces server.js, matchmaking.js and public/js/app.js only.
+Do not replace sessions.js, socket-client.js, index.html or package files.
+No new npm packages needed.
+
+Stop Node and ngrok. Run report-setup.sql in pgAdmin's nitefall database
+as postgres (safe to rerun if the previously supplied schema exists).
+Back up or commit your current files, then extract this ZIP into the project.
+
+Tests from the project:
+  node tests/reporting.cjs
+  node tests/report-ui.cjs
+
+The mock DB failure message is intentional. These tests do not connect to
+your PostgreSQL instance or use actual browsers or physical devices.
+Existing mock frontend regression tests and signaling tests also passed.
+
+Start Node with the existing env file (not copied into the project):
+  $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+  node "--env-file=$envFile" server.js
+
+Hard refresh your browsers. Match two DIFFERENT anonymous sessions (two
+devices or a separate private browser profile). Tabs in the same browser
+session are no longer eligible to match each other. Matching with third
+parties from simultaneous tabs is not prevented yet.
+
+Click Report / End chat & report: this ends the call and releases both local
+devices immediately, then opens a small reason popup. Cancel dismisses the
+popup but does not restore the chat. The reporter has two minutes to submit
+while the same Socket.IO connection remains active. Closed/reloaded or
+reconnected sockets do not keep this report window. The server obtains
+both session IDs from the authenticated match it created, never from the form.
+Only the selected reason, report UUID, match UUID and two session UUIDs are
+inserted, with status and timestamps supplied by the database. No free text,
+recording, chat history, location or screenshots are collected by reporting.
+Duplicate reports for the same match and reporting session are rejected.
+A successful database insert produces a real receipt. An error never
+intentionally displays a success receipt. An acknowledgment timeout can be
+ambiguous, so retry within the two-minute window; duplicates are recognized.
+
+Use a trusted adult test partner and a fictional report reason for testing.
+In pgAdmin as postgres:
+  SELECT id, match_id, reporter_session_id, reported_session_id, reason,
+         status, created_at, reviewed_at
+  FROM nitefall.reports ORDER BY created_at DESC;
+
+Reports are pending private review. No automatic block/ban, staffed review,
+emergency notification, report lookup, or production safeguards yet.
+Report retention, expiry cleanup and age assurance are pending real policy
+and implementation. Private test copies of Safety & Privacy now describe
+session cookies and reports, but need full legal review before public launch.
+Do not expose the development service to strangers or expose PostgreSQL.
