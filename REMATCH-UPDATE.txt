@@ -1,0 +1,35 @@
+NITEFALL — REMATCH FIX
+
+Requires the existing session-only backend, reporting, blocking, and bans.
+The public design, database, dependencies, and external secrets are unchanged.
+
+1. Stop Node and ngrok. Extract into the existing project folder, merging
+   public and tests and replacing matching files. Do not remove other files.
+2. Run:
+   node tests/rematch.cjs
+   node tests/rematch-ui.cjs
+   node test-video.cjs
+   node tests/blocking.cjs
+   node tests/bans.cjs
+3. Start Node with the existing secrets:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+4. Restart your protected ngrok tunnel and refresh both browsers.
+
+Live test:
+- Establish a call between computer and iPhone.
+- On iPhone, press Stop; computer should search automatically.
+- On the phone press Start and ensure both are connected again.
+- Refresh the phone during the next call; wait for the previous socket
+  to close. Start again on the phone, with the computer still searching.
+- Next should avoid immediately matching the skipped partner when both
+  are searching. The person who clicked Next can explicitly Stop and
+  Start again to reset their own skip preference.
+- Blocking and banning must still prevent a match.
+
+A rematch creates a NEW match ID and a new WebRTC connection, rather than
+restoring the previous conversation or its chat history. Both sides need
+to be searching and meet the same radius, media and age restrictions.
+Next is a temporary socket-level preference, not a durable safety block;
+use Report/Block for persistent separation of existing anonymous sessions.
+Tests are mock-driven, so verify the actual phone/browser flow locally.

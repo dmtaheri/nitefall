@@ -1,0 +1,146 @@
+warning: in the working copy of 'matchmaking.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/css/styles.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'public/js/app.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'test-video.cjs', LF will be replaced by CRLF the next time Git touches it
+[1mdiff --git a/matchmaking.js b/matchmaking.js[m
+[1mindex 3bd031d..dd5438e 100644[m
+[1m--- a/matchmaking.js[m
+[1m+++ b/matchmaking.js[m
+[36m@@ -2,6 +2,7 @@[m [mconst { randomUUID } = require('node:crypto');[m
+ [m
+ const waiting = new Map();[m
+ const partners = new Map();[m
+[32m+[m[32m// Directional skip preference: only Next or Report records a skipped partner.[m
+ const lastPartner = new Map();[m
+ [m
+ // A report can target only a match this server actually created for this socket.[m
+[36m@@ -65,10 +66,15 @@[m [mfunction validLocation(data) {[m
+ }[m
+ [m
+ function registerMatchmaking(io, socket, pool, blocks, bans) {[m
+[31m-    function leave() {[m
+[32m+[m[32m    function leave(data) {[m
+[32m+[m[32m        const reason = data?.reason;[m
+         waiting.delete(socket.id);[m
+[32m+[m[32m        // Explicit Stop resets only this user's skip preference. A skipped[m
+[32m+[m[32m        // participant cannot force another user to clear their preference.[m
+[32m+[m[32m        if (reason === 'stop') lastPartner.delete(socket.id);[m
+         const match = partners.get(socket.id);[m
+         if (!match) return;[m
+[32m+[m[32m        if (reason === 'next' || reason === 'report') lastPartner.set(socket.id, match.peer);[m
+         markReportTargetEnded(socket.id, match.matchId);[m
+         markReportTargetEnded(match.peer, match.matchId);[m
+         partners.delete(socket.id);[m
+[36m@@ -123,10 +129,10 @@[m [mfunction registerMatchmaking(io, socket, pool, blocks, bans) {[m
+             const matchId = randomUUID();[m
+             partners.set(socket.id, { peer: id, matchId });[m
+             partners.set(id, { peer: socket.id, matchId });[m
+[31m-            lastPartner.set(id, socket.id);[m
+[32m+[m[32m            lastPartner.delete(id);[m
+             rememberReportTarget(socket, otherSocket, matchId);[m
+             rememberReportTarget(otherSocket, socket, matchId);[m
+[31m-            lastPartner.set(socket.id, id);[m
+[32m+[m[32m            lastPartner.delete(socket.id);[m
+             socket.emit('match:found', { matchId, requestId: user.requestId, initiator: true });[m
+             io.to(id).emit('match:found', { matchId, requestId: other.requestId, initiator: false });[m
+             console.log('Match created');[m
+[36m@@ -212,7 +218,7 @@[m [mfunction registerMatchmaking(io, socket, pool, blocks, bans) {[m
+     }[m
+     function endTargetMatch(matchId) {[m
+         if (partners.get(socket.id)?.matchId === matchId) {[m
+[31m-            leave();[m
+[32m+[m[32m            leave({ reason: 'report' });[m
+             socket.emit('match:ended', { matchId, reason: 'report' });[m
+         }[m
+     }[m
+[1mdiff --git a/public/css/styles.css b/public/css/styles.css[m
+[1mindex 0f75d44..aed254c 100644[m
+[1m--- a/public/css/styles.css[m
+[1m+++ b/public/css/styles.css[m
+[36m@@ -773,3 +773,53 @@[m [mdialog[open]{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overfl[m
+     accent-color: #7063d5;[m
+ }[m
+ [m
+[32m+[m[32m/* Nitefall mobile call controls v1 */[m
+[32m+[m[32m@media (max-width: 620px), (max-width: 1000px) and (max-height: 550px) and (pointer: coarse) {[m
+[32m+[m[32m  .app-shell .studio-date-page {[m
+[32m+[m[32m    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));[m
+[32m+[m[32m  }[m
+[32m+[m[32m  .app-shell .studio-date-page .studio-dock > .studio-controls {[m
+[32m+[m[32m    position: fixed;[m
+[32m+[m[32m    z-index: 100;[m
+[32m+[m[32m    left: 0;[m
+[32m+[m[32m    right: 0;[m
+[32m+[m[32m    bottom: 0;[m
+[32m+[m[32m    width: auto;[m
+[32m+[m[32m    max-width: none;[m
+[32m+[m[32m    display: grid;[m
+[32m+[m[32m    grid-template-columns: repeat(3, minmax(0, 1fr));[m
+[32m+[m[32m    gap: 6px;[m
+[32m+[m[32m    padding: 7px 8px;[m
+[32m+[m[32m    padding-left: max(8px, env(safe-area-inset-left));[m
+[32m+[m[32m    padding-right: max(8px, env(safe-area-inset-right));[m
+[32m+[m[32m    padding-bottom: calc(7px + env(safe-area-inset-bottom, 0px));[m
+[32m+[m[32m    background: #e9edf1;[m
+[32m+[m[32m    border-top: 1px solid #d7dde6;[m
+[32m+[m[32m    box-shadow: 0 -4px 18px #17223320;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  .app-shell .studio-date-page .studio-controls .studio-control {[m
+[32m+[m[32m    display: flex;[m
+[32m+[m[32m    visibility: visible;[m
+[32m+[m[32m    min-width: 0;[m
+[32m+[m[32m    min-height: 56px;[m
+[32m+[m[32m    height: auto;[m
+[32m+[m[32m    padding: 6px 4px;[m
+[32m+[m[32m    gap: 3px;[m
+[32m+[m[32m    align-items: center;[m
+[32m+[m[32m    justify-content: center;[m
+[32m+[m[32m    text-align: center;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  .app-shell .studio-date-page .studio-controls .studio-control strong {[m
+[32m+[m[32m    font-size: 16px;[m
+[32m+[m[32m    line-height: 1.2;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  .app-shell .studio-date-page .studio-controls .studio-control .icon {[m
+[32m+[m[32m    width: 20px;[m
+[32m+[m[32m    height: 20px;[m
+[32m+[m[32m    margin: 0;[m
+[32m+[m[32m  }[m
+[32m+[m[32m  .app-shell .studio-date-page .studio-controls .studio-control > span:not(.icon) {[m
+[32m+[m[32m    display: none;[m
+[32m+[m[32m  }[m
+[32m+[m[32m}[m
+[32m+[m
+[1mdiff --git a/public/js/app.js b/public/js/app.js[m
+[1mindex b874d4d..cbd01db 100644[m
+[1m--- a/public/js/app.js[m
+[1m+++ b/public/js/app.js[m
+[36m@@ -871,10 +871,10 @@[m [mfunction allowMatchAction(action){[m
+  if(action==='keep-waiting'&&page!=='queue')return false;[m
+  const now=Date.now();if(now-lastMatchActionAt<400)return false;lastMatchActionAt=now;return true[m
+ }[m
+[31m-function stop(){leaveLiveQueue();queueStartedAt=null;waitMetricStart=null;autoMediaStart=null;recordOutcome('Left');cancelMatchTimer();current=null;chat=[];connectionPhase='idle';connectionNotice='';expandedTile=''}[m
+[31m-function go(p){if(localMatchMode&&liveBanNotice)p='banned';if(p==='home'||p==='banned'){stopCamera();stopMic()}if(page==='onboard'&&p!=='onboard'){if(editingSnapshot){prefs=editingSnapshot;editingSnapshot=null}if(locationStatus==='requesting'){locationRequest++;locationStatus='idle';locationMessage=''}}stop();page=p;render();window.scrollTo({top:0,behavior:'instant'})}[m
+[32m+[m[32mfunction stop(reason='leave'){leaveLiveQueue(reason);queueStartedAt=null;waitMetricStart=null;autoMediaStart=null;recordOutcome('Left');cancelMatchTimer();current=null;chat=[];connectionPhase='idle';connectionNotice='';expandedTile=''}[m
+[32m+[m[32mfunction go(p,reason='leave'){if(localMatchMode&&liveBanNotice)p='banned';if(p==='home'||p==='banned'){stopCamera();stopMic()}if(page==='onboard'&&p!=='onboard'){if(editingSnapshot){prefs=editingSnapshot;editingSnapshot=null}if(locationStatus==='requesting'){locationRequest++;locationStatus='idle';locationMessage=''}}stop(reason);page=p;render();window.scrollTo({top:0,behavior:'instant'})}[m
+ function matchingAllowed(){return !eventMode||fridayEvent().open}[m
+[31m-function start(keepWaiting=true){[m
+[32m+[m[32mfunction start(keepWaiting=true,reason='leave'){[m
+  if(localMatchMode&&liveBanNotice){openLiveBan();return}[m
+  if(page==='service')return;[m
+  if(!matchingAllowed()){eventMode=false;go('home');notify('Friday sessions are open from 8–10 PM Eastern. You can practice anytime.');return}[m
+[36m@@ -889,7 +889,7 @@[m [mfunction start(keepWaiting=true){[m
+   enablePreviewMedia();return[m
+  }[m
+  if(!rememberedMediaAccess){rememberedMediaAccess=true;writeLocal(mediaConsentKey,true)}[m
+[31m- const carriedWait=page==='queue'?waitMetricStart:null,carriedQueue=page==='queue'?queueStartedAt:null;go('queue');queueStartedAt=Number.isFinite(carriedQueue)?carriedQueue:Date.now();if(!localMatchMode)beginMetricWait(carriedWait);connectionPhase=networkAvailable()?'searching':'reconnecting';render();[m
+[32m+[m[32m const carriedWait=page==='queue'?waitMetricStart:null,carriedQueue=page==='queue'?queueStartedAt:null;go('queue',reason);queueStartedAt=Number.isFinite(carriedQueue)?carriedQueue:Date.now();if(!localMatchMode)beginMetricWait(carriedWait);connectionPhase=networkAvailable()?'searching':'reconnecting';render();[m
+  if(localMatchMode){liveQueueJoin();return}[m
+  if(!networkAvailable())return;[m
+  scheduleMatch(()=>attemptMatch(keepWaiting),900)[m
+[36m@@ -1046,7 +1046,7 @@[m [mfunction readFields(f){[m
+ }[m
+ function captureForm(f=$(dialogContext==='location'?'#location-form':'#onboard-form')){if(!f)return;const d=readFields(f);prefs.radius=Number(d.get('radius'));if(f.id==='onboard-form'){prefs.adult=d.has('adult');prefs.rules=d.has('rules');}const query=d.get('citySearch');if(query!==null)cityQuery=String(query)}[m
+ document.addEventListener('click',e=>{const el=e.target.closest('button');if(!el)return;let a=el.dataset.action;if(!a||el.disabled||!allowMatchAction(a))return;if(a.startsWith('city:')){applyCity(Number(a.slice(5)));return}if(a.startsWith('support:')){openSupportRequest(a.slice(8));return}if(a.startsWith('preview-state:')){showServicePreview(a.slice(14));return}[m
+[31m-switch(a){case 'ban-refresh':window.location.reload();break;case 'request-status':openRequestStatus();break;case 'request-lookup':checkRequestStatus();break;case 'metrics-open':openMetrics();break;case 'metrics-toggle':toggleMetrics();break;case 'metrics-export':exportMetrics();break;case 'metrics-clear':clearProductMetrics();refreshMetricsPopup();break;case 'brand-open':openBrandAssets();break;case 'support-back':backFromSupport();break;case 'support-submit':submitSupportRequest($('#support-request-form'));break;case 'campaign-open':openCampaign();break;case 'campaign-generate':generateCampaign();break;case 'campaign-copy':copyCampaign();break;case 'status-open':openServiceStatus();break;case 'compatibility-open':openCompatibility();break;case 'captcha-open':openCaptchaPreview();break;case 'captcha-pass':updateCaptchaPreview('passed');break;case 'captcha-fail':updateCaptchaPreview('failed');break;case 'captcha-retry':updateCaptchaPreview('idle');break;case 'renew-demo-session':renewDemoSession();break;case 'live-video-accept':if(dialogContext==='live-video-consent'){liveMediaConsent=true;closeDialog();start(liveConsentKeep)}break;case 'remote-sound':toggleRemoteSound();break;case 'camera-gate-enable':enableCameraGate();break;case 'camera-help':openCameraHelp();break;case 'camera-test':testCameraFromHelp();break;case 'switch-camera':closeDialog();switchCamera();break;case 'feedback-open':openFeedback();break;case 'feedback-back':openPolicy('legal');break;case 'feedback-copy':copyFeedback();break;case 'feedback-email':emailFeedback();break;case 'install-open':openInstall();break;case 'install-native':nativeInstall();break;case 'service-preview-menu':openServicePreviewMenu();break;case 'service-back':backFromSupport();break;case 'preview-maintenance':showServicePreview('maintenance');break;case 'preview-ban':showServicePreview('ban');break;case 'service-exit':exitServicePreview();break;case 'appeal-open':openAppeal();break;case 'appeal-submit':submitAppealPreview();break;case 'share-open':openShare();break;case 'copy-share':copyShare();break;case 'native-share':nativeShare();break;case 'devices-open':openDevices();break;case 'device-refresh':refreshDeviceList();break;case 'device-apply':applyDevices();break;case 'call-options':openCallOptions();break;case 'demo-interruption':closeDialog();connectionInterrupted(true);break;case 'demo-disconnect':simulateDisconnect();break;case 'keep-waiting':closeDialog();start(true);break;case 'stop-preview':autoMediaStart=null;if(!endChatForCameraLoss('Your camera was turned off. Chat ended.')){stopCamera();stopMic();render();notify('Camera and microphone off.')}break;case 'home-area':case 'home-radius':openLocationPopup();break;case 'location-done':handleForm($('#location-form'));break;case 'age-confirm':handleForm($('#age-form'));break;case 'enable-location':requestLocation();break;case 'use-ip':useIP();break;case 'onboard-next':handleForm($('#onboard-form'));break;case 'reminder-submit':handleForm($('#reminder-form'));break;case 'chat-submit':handleForm($('#chat-form'));break;case 'report-submit':handleForm($('#report-form'));break;case 'home':exitServicePreview();break;case 'how':$('#how').scrollIntoView({behavior:'smooth'});break;case 'show-friday':showFriday();break;case 'friday-event':fridayAction();break;case 'demo-start':case 'start':beginFlow(startPurpose());break;case 'enter-event':beginFlow('event');break;case 'find-date':closeDialog();if(pendingStartPurpose)beginFlow(startPurpose());else start();break;case 'reservation':openReminderPopup();break;case 'cancel-rsvp':cancelRsvp();break;case 'calendar':calendarFile();break;case 'preview-media':togglePreviewMedia();break;case 'preview-camera':toggleCamera();break;case 'preview-mic':toggleMic();break;case 'back':go(returnPage==='onboard'?'home':returnPage);break;case 'next':recordOutcome('Passed');closeDialog();start();break;case 'restart':seen=[];start();break;case 'cancel':case 'end':recordOutcome('Left');closeDialog();stopCamera();stopMic();go('lobby');break;case 'mic':toggleMic();break;case 'camera':toggleCamera();break;case 'live-block-only':submitLiveBlock();break;case 'report':if(!current)break;if(current.live){openLiveReport();break}dialogContext='report';dialog('<h2>Report this guest</h2><p>Your report is a demonstration only; no real moderation team receives it.</p><form id="report-form"><label class="field">Reason<select name="reason" required><option value="">Choose a reason</option><option>Nudity or sexual behavior</option><option>Suspected underage user</option><option>Harassment, hate or threats</option><option>Scam, spam or impersonation</option><option>Privacy or recording violation</option><option>AI or deepfake impersonation</option><option>Other</option></select></label><label class="field">Additional details (optional)<textarea name="details" maxlength="500" rows="3" placeholder="Do not include personal information"></textarea></label><label class="check"><input name="block" type="checkbox" checked> Block this demo guest from future chats</label><button class="btn" style="margin-top:16px" type="button" data-action="report-submit">Submit demo report &amp; leave</button></form>');break;case 'close':dismissDialog();break;case 'age-terms':openPolicy('legal',true);break;case 'safety':openPolicy('safety');break;case 'privacy':openPolicy('privacy');break;case 'policy-safety':switchPolicy('safety');break;case 'policy-privacy':switchPolicy('privacy');break;case 'policy-legal':switchPolicy('legal');break;case 'policy-media-off':autoMediaStart=null;if(!endChatForCameraLoss('Your camera was turned off. Chat ended.')){stopCamera();stopMic();render();notify('Camera and microphone are off.')}break;case 'reset-confirm':closeDialog();dialog('<h2>Clear saved demo data?</h2><p>This removes your saved distance preference, demo text reminder and blocks, clears the current chat, and stops your camera and microphone. IP lookup will run again on reload or the next location setup. Browser permissions will not change.</p><div class="policy-actions">'+btn('Cancel','privacy','outline')+btn('Clear data','reset')+'</div>');break;case 'reset':closeDialog();stop();liveMediaConsent=false;demoReceipts=[];receiptCounter=0;clearProductMetrics();acceptedLegal=null;rememberedMediaAccess=false;writeLocal(mediaConsentKey,false);pendingStartPurpose=null;servicePreview=null;verifiedOnlineCount=null;cameraChoice='';micChoice='';cameraFacing='user';partnerVolume=80;deviceList=[];editingSnapshot=null;rsvp=null;reminderLast4='';eventMode=false;prefs={...defaults};blocked=[];seen=[];approved=false;locationRequest++;ipRequest++;locationAnchor=null;ipAnchor=null;ipCity='';ipStatus='idle';ipProvider='';ipAttempt='';ipFailure='';locationSource='none';manualCity='';gpsCity='';cityQuery='';locationStatus='idle';locationMessage='';save();go('home');notify('Demo data cleared.');break}});[m
+[32m+[m[32mswitch(a){case 'ban-refresh':window.location.reload();break;case 'request-status':openRequestStatus();break;case 'request-lookup':checkRequestStatus();break;case 'metrics-open':openMetrics();break;case 'metrics-toggle':toggleMetrics();break;case 'metrics-export':exportMetrics();break;case 'metrics-clear':clearProductMetrics();refreshMetricsPopup();break;case 'brand-open':openBrandAssets();break;case 'support-back':backFromSupport();break;case 'support-submit':submitSupportRequest($('#support-request-form'));break;case 'campaign-open':openCampaign();break;case 'campaign-generate':generateCampaign();break;case 'campaign-copy':copyCampaign();break;case 'status-open':openServiceStatus();break;case 'compatibility-open':openCompatibility();break;case 'captcha-open':openCaptchaPreview();break;case 'captcha-pass':updateCaptchaPreview('passed');break;case 'captcha-fail':updateCaptchaPreview('failed');break;case 'captcha-retry':updateCaptchaPreview('idle');break;case 'renew-demo-session':renewDemoSession();break;case 'live-video-accept':if(dialogContext==='live-video-consent'){liveMediaConsent=true;closeDialog();start(liveConsentKeep)}break;case 'remote-sound':toggleRemoteSound();break;case 'camera-gate-enable':enableCameraGate();break;case 'camera-help':openCameraHelp();break;case 'camera-test':testCameraFromHelp();break;case 'switch-camera':closeDialog();switchCamera();break;case 'feedback-open':openFeedback();break;case 'feedback-back':openPolicy('legal');break;case 'feedback-copy':copyFeedback();break;case 'feedback-email':emailFeedback();break;case 'install-open':openInstall();break;case 'install-native':nativeInstall();break;case 'service-preview-menu':openServicePreviewMenu();break;case 'service-back':backFromSupport();break;case 'preview-maintenance':showServicePreview('maintenance');break;case 'preview-ban':showServicePreview('ban');break;case 'service-exit':exitServicePreview();break;case 'appeal-open':openAppeal();break;case 'appeal-submit':submitAppealPreview();break;case 'share-open':openShare();break;case 'copy-share':copyShare();break;case 'native-share':nativeShare();break;case 'devices-open':openDevices();break;case 'device-refresh':refreshDeviceList();break;case 'device-apply':applyDevices();break;case 'call-options':openCallOptions();break;case 'demo-interruption':closeDialog();connectionInterrupted(true);break;case 'demo-disconnect':simulateDisconnect();break;case 'keep-waiting':closeDialog();start(true);break;case 'stop-preview':autoMediaStart=null;if(!endChatForCameraLoss('Your camera was turned off. Chat ended.')){stopCamera();stopMic();render();notify('Camera and microphone off.')}break;case 'home-area':case 'home-radius':openLocationPopup();break;case 'location-done':handleForm($('#location-form'));break;case 'age-confirm':handleForm($('#age-form'));break;case 'enable-location':requestLocation();break;case 'use-ip':useIP();break;case 'onboard-next':handleForm($('#onboard-form'));break;case 'reminder-submit':handleForm($('#reminder-form'));break;case 'chat-submit':handleForm($('#chat-form'));break;case 'report-submit':handleForm($('#report-form'));break;case 'home':exitServicePreview();break;case 'how':$('#how').scrollIntoView({behavior:'smooth'});break;case 'show-friday':showFriday();break;case 'friday-event':fridayAction();break;case 'demo-start':case 'start':beginFlow(startPurpose());break;case 'enter-event':beginFlow('event');break;case 'find-date':closeDialog();if(pendingStartPurpose)beginFlow(startPurpose());else start();break;case 'reservation':openReminderPopup();break;case 'cancel-rsvp':cancelRsvp();break;case 'calendar':calendarFile();break;case 'preview-media':togglePreviewMedia();break;case 'preview-camera':toggleCamera();break;case 'preview-mic':toggleMic();break;case 'back':go(returnPage==='onboard'?'home':returnPage);break;case 'next':recordOutcome('Passed');closeDialog();start(true,'next');break;case 'restart':seen=[];start();break;case 'cancel':case 'end':recordOutcome('Left');closeDialog();stopCamera();stopMic();go('lobby','stop');break;case 'mic':toggleMic();break;case 'camera':toggleCamera();break;case 'live-block-only':submitLiveBlock();break;case 'report':if(!current)break;if(current.live){openLiveReport();break}dialogContext='report';dialog('<h2>Report this guest</h2><p>Your report is a demonstration only; no real moderation team receives it.</p><form id="report-form"><label class="field">Reas

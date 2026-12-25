@@ -773,3 +773,53 @@ dialog[open]{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overfl
     accent-color: #7063d5;
 }
 
+/* Nitefall mobile call controls v1 */
+@media (max-width: 620px), (max-width: 1000px) and (max-height: 550px) and (pointer: coarse) {
+  .app-shell .studio-date-page {
+    padding-bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+  }
+  .app-shell .studio-date-page .studio-dock > .studio-controls {
+    position: fixed;
+    z-index: 100;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 7px 8px;
+    padding-left: max(8px, env(safe-area-inset-left));
+    padding-right: max(8px, env(safe-area-inset-right));
+    padding-bottom: calc(7px + env(safe-area-inset-bottom, 0px));
+    background: #e9edf1;
+    border-top: 1px solid #d7dde6;
+    box-shadow: 0 -4px 18px #17223320;
+  }
+  .app-shell .studio-date-page .studio-controls .studio-control {
+    display: flex;
+    visibility: visible;
+    min-width: 0;
+    min-height: 56px;
+    height: auto;
+    padding: 6px 4px;
+    gap: 3px;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .app-shell .studio-date-page .studio-controls .studio-control strong {
+    font-size: 16px;
+    line-height: 1.2;
+  }
+  .app-shell .studio-date-page .studio-controls .studio-control .icon {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+  }
+  .app-shell .studio-date-page .studio-controls .studio-control > span:not(.icon) {
+    display: none;
+  }
+}
+

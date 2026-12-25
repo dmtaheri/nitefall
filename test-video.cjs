@@ -7,7 +7,7 @@ function client(id){
  const s={id,on(e,cb){handlers[e]=cb},emit(e,p){received.push([e,p])}};
  sockets.set(id,s);register(io,s);
  return {received,join(lat,lon,radius,requestId){let response;handlers['queue:join']({lat,lon,radius,requestId,adultConfirmed:true},r=>response=r);return response.status},
- signal(data){let r;handlers["rtc:signal"](data,x=>r=x);return r.status},send(matchId,text){let r;handlers['chat:send']({matchId,text},x=>r=x);return r.status},leave(){handlers['queue:leave']()},disconnect(){sockets.delete(id);handlers.disconnect()}};
+ signal(data){let r;handlers["rtc:signal"](data,x=>r=x);return r.status},send(matchId,text){let r;handlers['chat:send']({matchId,text},x=>r=x);return r.status},leave(reason='leave'){handlers['queue:leave']({reason})},disconnect(){sockets.delete(id);handlers.disconnect()}};
 }
 const a=client('a'),b=client('b'),c=client('c');
 assert.equal(a.join(39,-77.1,25,1),'waiting');
@@ -35,7 +35,7 @@ assert.equal(a.send(id,'x'.repeat(301)),'invalid-message');
 assert.equal(a.send(id,'hello'),'sent');
 assert.deepEqual(b.received.at(-1),['chat:message',{matchId:id,text:'hello'}]);
 assert.equal(a.send(id,'spam'),'rate-limited');
-a.leave();assert.equal(b.received.at(-1)[0],'match:ended');
+a.leave('next');assert.equal(b.received.at(-1)[0],'match:ended');
 assert.equal(a.send(id,'after leave'),'not-matched');assert.equal(a.signal(offer),'not-matched');
 assert.equal(a.join(39,-77.1,25,2),'waiting');
 assert.equal(b.join(38.8,-77.05,25,3),'waiting');

@@ -2,6 +2,7 @@ const { randomUUID } = require('node:crypto');
 
 const waiting = new Map();
 const partners = new Map();
+// Directional skip preference: only Next or Report records a skipped partner.
 const lastPartner = new Map();
 
 // A report can target only a match this server actually created for this socket.
@@ -65,10 +66,15 @@ function validLocation(data) {
 }
 
 function registerMatchmaking(io, socket, pool, blocks, bans) {
-    function leave() {
+    function leave(data) {
+        const reason = data?.reason;
         waiting.delete(socket.id);
+        // Explicit Stop resets only this user's skip preference. A skipped
+        // participant cannot force another user to clear their preference.
+        if (reason === 'stop') lastPartner.delete(socket.id);
         const match = partners.get(socket.id);
         if (!match) return;
+        if (reason === 'next' || reason === 'report') lastPartner.set(socket.id, match.peer);
         markReportTargetEnded(socket.id, match.matchId);
         markReportTargetEnded(match.peer, match.matchId);
         partners.delete(socket.id);
@@ -123,10 +129,10 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
             const matchId = randomUUID();
             partners.set(socket.id, { peer: id, matchId });
             partners.set(id, { peer: socket.id, matchId });
-            lastPartner.set(id, socket.id);
+            lastPartner.delete(id);
             rememberReportTarget(socket, otherSocket, matchId);
             rememberReportTarget(otherSocket, socket, matchId);
-            lastPartner.set(socket.id, id);
+            lastPartner.delete(socket.id);
             socket.emit('match:found', { matchId, requestId: user.requestId, initiator: true });
             io.to(id).emit('match:found', { matchId, requestId: other.requestId, initiator: false });
             console.log('Match created');
@@ -212,7 +218,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
     }
     function endTargetMatch(matchId) {
         if (partners.get(socket.id)?.matchId === matchId) {
-            leave();
+            leave({ reason: 'report' });
             socket.emit('match:ended', { matchId, reason: 'report' });
         }
     }
