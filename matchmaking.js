@@ -402,4 +402,9 @@ registerMatchmaking.getStats = function(io) {
         conversations: [...partners.entries()].filter(([id,match]) => clients.has(id) && clients.has(match.peer) && id < match.peer).length
     };
 };
+// Aggregate diagnostics for the isolated load-test child; not exposed publicly.
+registerMatchmaking.getInternalCounts = () => ({
+    waiting: waiting.size, partners: partners.size,
+    reportTargets: reportTargets.size, skipped: lastPartner.size
+});
 module.exports = registerMatchmaking;

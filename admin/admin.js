@@ -8,6 +8,7 @@ const tabs={
  connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits, rejected activity and dependency scans'],
  'system-health':['System Health','Server resources, database, backups and operational events'],
+ 'load-tests':['Load Testing','Local synthetic matchmaking and transport benchmarks'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
  bans:['Bans','Manage temporary and indefinite session restrictions'],
@@ -48,6 +49,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(tab==='connections')loadConnections();
  if(tab==='schedule')loadSchedule();
  if(tab==='system-health')loadSystemHealth();
+ if(tab==='load-tests')loadTests();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -82,7 +84,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{if(activeTab==='load-tests'){await loadTests();return}if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -304,6 +306,39 @@ async function loadSystemHealth(){
  const ticket=++healthTicket,session=generation;
  try{const result=await api('system-health');if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){renderSystemHealth(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
  catch(e){if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){$('health-status').textContent='System health unavailable. Data may be stale. '+e.message;$('updated').textContent='Refresh failed'}}
+}
+let loadTestTicket=0;
+function renderLoadTests(result){
+ const latest=result.latest,stages=latest?.stages||[],last=stages.at(-1),max=stages.length?Math.max(...stages.map(s=>s.peakOnline)):null;
+ const names={'not-run':'No load test recorded',running:'Test running',completed:'Workload completed',partial:'Partial result',failed:'Test failed',cancelled:'Test cancelled',interrupted:'Test interrupted',unavailable:'Results unavailable'};
+ $('load-test-status').textContent=(names[result.status]||'Unknown')+(latest?' · '+label(latest.profile)+' · '+dt(latest.updatedAt):'');
+ if(result.status==='running'&&latest?.progress?.elapsedMs!=null)$('load-test-status').textContent+=' · '+Math.floor(latest.progress.elapsedMs/60000)+' min '+Math.floor(latest.progress.elapsedMs/1000%60)+' s · '+fmt(latest.progress.joinAttempts)+' starts · '+fmt(latest.progress.nextActions)+' next';
+ const metrics=$('load-test-metrics');metrics.replaceChildren();
+ const total=k=>stages.length?stages.reduce((n,s)=>n+s[k],0):null;
+ for(const [name,value,note] of [
+  ['Peak concurrent clients',fmt(max),'Across latest test stages'],
+  ['Successful match events',fmt(total('matchedSearches')),'Across all completed/partial stages'],
+  ['Messages delivered',fmt(total('chatReceived')),'Synthetic chat events received'],
+  ['Unexpected errors',fmt(total('errors')),'Plus '+fmt(total('timeouts'))+' acknowledgement timeouts'],
+  ['Expected rate-limits',fmt(total('expectedRateLimited')),'Intentional burst rejections'],
+  ['Latest match p95',last?.matchP95Ms==null?'—':fmt(last.matchP95Ms)+' ms','Successful match events in latest stage']
+ ]){const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));metrics.append(card)}
+ const ms=v=>v==null?'—':fmt(v)+' ms';const ratio=(a,b)=>fmt(a)+' / '+fmt(b);
+ table('load-test-stages',['Clients','Result','Duration','Connect p95','Join p95','Match p95','Chat p95','CPU','Peak RAM','Event loop p95','DB p95'],stages.map(s=>[s.users,pill(s.status==='failed'?'Failed':s.errors||s.timeouts||s.dbFailures?'Check results':'Completed',s.status==='failed'?'bad':s.errors||s.timeouts||s.dbFailures?'warn':'good'),fmt(Math.round(s.durationMs/100)/10)+' s',ms(s.connectP95Ms),ms(s.joinP95Ms),ms(s.matchP95Ms),ms(s.chatP95Ms),s.cpuPercent==null?'—':fmt(s.cpuPercent)+'%',s.peakRssMiB==null?'—':fmt(s.peakRssMiB)+' MiB',ms(s.loopP95Ms),ms(s.dbP95Ms)]));
+ table('load-test-traffic',['Clients','Connected','Initial matched','Peak calls','Joins accepted','Chat ACK / sent','Chat received','Signals relayed','Next','Reconnects','Rate limits (total)','Expected limits','Errors / timeouts','DB success / failed'],stages.map(s=>[s.users,ratio(s.connected,s.users),fmt(s.initialMatched),fmt(s.peakCalls),ratio(s.joinAccepted,s.joinAttempts),ratio(s.chatAcked,s.chatAttempts),fmt(s.chatReceived),ratio(s.signalRelayed,s.signalAttempts),fmt(s.nextActions),ratio(s.reconnected,s.reconnectAttempts),fmt(s.rateLimited),fmt(s.expectedRateLimited),ratio(s.errors,s.timeouts),ratio(s.dbSamples,s.dbFailures)]));
+ const scenarios=[['rapid-skip','Rapid skipping'],['friday-rush','Friday rush'],['start-stop','Repeated Start / Stop'],['refresh','Page refresh'],['disconnect','Transport disconnect'],['duplicate-tabs','Duplicate tabs'],['idle-queue','Idle queue'],['click-limits','Excessive clicks'],['endurance','Endurance']];
+ const rows=scenarios.map(([key,name])=>{const r=result.byProfile?.[key]||(latest?.profile===key&&latest.status!=='running'?latest:null);return {key,name,r,s:r?.stages?.at(-1)}});
+ const verdict=(r,s)=>!r?'Not run':r.status!=='completed'?label(r.status):!s||s.errors||s.timeouts||s.dbFailures||s.cleanupRemaining!==0?'Check results':'Passed';
+ table('load-test-behaviors',['Scenario','Result','Last run','Clients','Start','Next','Stop','Expected limits','Errors / timeouts','Duration'],rows.map(({name,r,s})=>[name,pill(verdict(r,s),verdict(r,s)==='Passed'?'good':r?'warn':'neutral'),r?dt(r.updatedAt):'—',s?fmt(s.users):'—',s?fmt(s.joinAttempts):'—',s?fmt(s.nextActions):'—',s?fmt(s.stopActions):'—',s?fmt(s.expectedRateLimited):'—',s?ratio(s.errors,s.timeouts):'—',s?fmt(Math.round(s.durationMs/1000))+' s':'—']));
+ const checks=({key,s})=>!s?'—':key==='duplicate-tabs'?ratio(s.duplicateRejected,s.duplicateAttempts)+' rejected':key==='idle-queue'?(s.idleVerified?'Stayed waiting':'Failed')+' · '+fmt(s.idleWaitMs/1000)+' s':key==='click-limits'?fmt(s.startLimitHits)+' Start limits · Next '+(s.nextLimitVerified?'verified':'not verified'):key==='refresh'?fmt(s.refreshes)+' refreshes':key==='disconnect'?fmt(s.forcedDisconnects)+' transport closes':key==='endurance'?fmt(s.refreshes)+' refreshes': '—';
+ table('load-test-cleanup',['Scenario','Scenario check','Reconnects','Peer-end events','Remaining entries','RSS start','RSS end'],rows.map(o=>[o.name,checks(o),o.s?ratio(o.s.reconnected,o.s.reconnectAttempts):'—',o.s?fmt(o.s.peerEnds):'—',o.s?.cleanupRemaining==null?'—':pill(fmt(o.s.cleanupRemaining),o.s.cleanupRemaining===0?'good':'bad'),o.s?.rssStartMiB==null?'—':fmt(o.s.rssStartMiB)+' MiB',o.s?.rssEndMiB==null?'—':fmt(o.s.rssEndMiB)+' MiB']));
+ table('load-test-history',['Started','Profile','Status','Stages','Peak clients'],(result.history||[]).map(r=>[dt(r.startedAt),label(r.profile),label(r.status),r.stages.length+' / '+r.requested.length,r.stages.length?fmt(Math.max(...r.stages.map(s=>s.peakOnline))):'—']));
+}
+async function loadTests(){
+ if(!csrf||activeTab!=='load-tests')return;
+ const ticket=++loadTestTicket,session=generation;
+ try{const result=await api('load-tests');if(ticket===loadTestTicket&&session===generation&&activeTab==='load-tests'){renderLoadTests(result);$('updated').textContent='Updated '+new Date().toLocaleTimeString()}}
+ catch(e){if(ticket===loadTestTicket&&session===generation&&activeTab==='load-tests')$('load-test-status').textContent='Load test results unavailable. '+e.message}
 }
 $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();const submit=e.currentTarget.querySelector('button');submit.disabled=true;$('login-error').textContent='';

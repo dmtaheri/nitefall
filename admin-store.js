@@ -1,6 +1,7 @@
 'use strict';
 const { readAnalytics } = require('./analytics-read');
 const { readAuditStatus } = require('./dependency-audit');
+const {readResults}=require('./load-test-results');
 const { randomUUID } = require('node:crypto');
 const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const reasons = new Set(['rule_violation','safety','test','other']);
@@ -25,6 +26,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
         security(){return {...securitySnapshot(),dependencyAudit:readAuditStatus()}},
         connections(){return connectionSnapshot()},
         systemHealth(){return healthSnapshot()},
+        loadTests(){return readResults()},
         schedule(){return schedule.snapshot()},
         setSchedule(data){
             if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw problem(400,'Choose a valid test override.');

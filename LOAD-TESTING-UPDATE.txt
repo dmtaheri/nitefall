@@ -1,0 +1,82 @@
+NITEFALL — LOCAL LOAD AND STRESS TESTING
+======================================
+Apply after the dependency-audit update. No new npm dependencies, SQL
+migrations, credentials or public UI changes. Requires your existing
+Socket.IO package and Node 22.4+ (your Node 26 installation is sufficient).
+
+1. Pause the watchdog before overwriting files:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Pause
+   Wait up to 45 seconds; verify Status says paused and childPid is null.
+2. Extract this update into your existing project root.
+3. Run regression tests:
+   node tests/load-testing.cjs
+   node tests/admin.cjs
+   node tests/security-hardening.cjs
+4. Resume:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Resume
+5. From the project directory, run the smallest benchmark:
+   node scripts/Run-NitefallLoadTest.cjs --users 10
+6. Open http://127.0.0.1:3001/ and select Load Testing. Refresh once complete.
+7. Gradually increase:
+   node scripts/Run-NitefallLoadTest.cjs --suite
+   (fresh stages of 10, 25, 50 and 100 clients)
+8. When ready for a short stress run:
+   node scripts/Run-NitefallLoadTest.cjs --stress
+   (100 clients, eight rounds, Next and reconnects plus a small intentional
+    chat-rate-limit burst). Run off-session; the PC shares resources with
+    the actual Nitefall application.
+
+Optional PostgreSQL baseline:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" scripts/Run-NitefallLoadTest.cjs --users 10 --db-probe
+Measures 10 read-only SELECT 1 requests with maximum 5 concurrent pooled
+connections to the existing local database, separately from the simulated
+matchmaking workload. Includes pool waiting and connection establishment.
+Never inserts sessions, reports, blocks or analytics. DB credentials are not
+passed to the test server, persisted in the results or sent to clients.
+
+How it works:
+- Each stage forks a separate temporary Socket.IO server on a kernel-selected
+  IPv4 loopback port (never 3000 or 3001). A fresh random test key protects
+  synthetic sessions. The client cannot accept a user-supplied target URL.
+- Uses actual matcher, manual location checks, queue lifecycle, per-session
+  and global rate limits, packet middleware, chat and signaling relay,
+  connection counters and a separate in-memory Friday schedule override.
+- Synthetic clients perform the Engine.IO v4/Socket.IO text framing through
+  Node's built-in WebSocket client, not the website browser UI.
+- Tests round-based searches, short synthetic text messages, simulated SDP
+  signaling, Next/leave and reconnecting approximately 10% of browsers.
+- Load stages run 3 rounds; stress runs 8. The small intentional burst
+  verifies chat throttling. No report/block submissions, live user traffic,
+  real media, real camera/microphone or public tunnel.
+- Results: initial match count, total accepted joins/match events,
+  chat acknowledgements and deliveries, simulated signal result,
+  expected vs unexpected rate-limits, errors and timeouts, connect/join/
+  match/chat p95 latency, elapsed time, peak client/call count, average CPU
+  (% one logical core), peak RSS and event-loop p95 of the test child.
+- Match wait p95 is only for successful match events. Odd groups can leave
+  one client waiting; after Next some remaining users may be unmatched.
+  A completed run means the workload ended, not that every metric passed.
+- Results are saved atomically to
+  %LOCALAPPDATA%\Nitefall\LoadTests\results.json.
+  Latest run and up to five prior run summaries; only aggregate metrics,
+  no keys, IDs, locations, message contents, credentials, or payloads.
+  Admin results route is authenticated and local-only, read-only.
+- One runner at a time, maximum 100 synthetic clients, no arbitrary
+  endpoints, no automatic recurring stress tests, bounded stage timeout.
+  Ctrl+C cancels and normally removes the run lock. If interrupted by
+  forced termination, verify no Run-NitefallLoadTest.cjs Node process
+  remains before removing only %LOCALAPPDATA%\Nitefall\LoadTests\run.lock.
+
+Scope limits: synthetic session authentication, no production session
+creation or PostgreSQL query workload in the isolated matcher. The
+production 30-new-sessions-per-minute limit still exists and is not
+bypassed or changed. No real WebRTC media bandwidth, internet latency,
+TLS, ngrok, NAT, TURN, browser performance, or production capacity measured.
+These results are useful for local code/regression comparisons, not a
+claim that Nitefall can support the same number of public video calls.
+Actual full Socket.IO loopback benchmark must be verified on your PC;
+the author tested protocol framing with a mock WebSocket, real matching
+and rate-limit handlers with 10, 25 and 100 synthetic in-memory clients,
+and the authenticated admin route. No installed Socket.IO server was
+available in the author's test environment.

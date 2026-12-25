@@ -105,6 +105,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
             if(req.method==='GET'&&route==='/api/schedule')return json(res,200,await store.schedule());
             if(req.method==='GET'&&route==='/api/connections')return json(res,200,await store.connections());
+            if(req.method==='GET'&&route==='/api/load-tests')return json(res,200,await store.loadTests());
             if(req.method==='GET'&&route==='/api/system-health')return json(res,200,await store.systemHealth());
             if(req.method==='GET'&&route==='/api/security')return json(res,200,await store.security());
             if(req.method==='GET'&&route==='/api/overview')return json(res,200,await store.overview());

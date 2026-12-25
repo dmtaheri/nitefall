@@ -33,6 +33,7 @@
         <button data-tab="connections">Connections</button>
         <button data-tab="security">Security</button>
         <button data-tab="system-health">System Health</button>
+        <button data-tab="load-tests">Load Testing</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
         <button data-tab="sessions">Sessions</button>
         <button data-tab="bans">Bans</button>
@@ -104,6 +105,15 @@
         </div>
         <section class="panel"><div class="panel-head"><h2>Independent watchdog</h2></div><div id="health-watchdog" class="table-wrap"></div><div id="health-watchdog-events" class="table-wrap"></div><p class="panel-note">Local Windows task. Detects application crashes or unresponsiveness; does not restart PostgreSQL or ngrok. Pause before maintenance.</p></section>
         <section class="panel"><div class="panel-head"><h2>Server event log</h2></div><p id="health-log-note" class="panel-note"></p><div id="health-events" class="table-wrap"></div><p class="panel-note">Latest 50 recorded events. Fixed categories and safe error codes only; repeated errors are sampled. No messages, IPs, session IDs, credentials or stack traces retained in these files.</p></section>
+      </section>
+      <section id="load-tests" class="view" hidden>
+        <p id="load-test-status" class="panel-note" role="status">Loading local test results…</p>
+        <div id="load-test-metrics" class="metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Latest test stages</h2></div><div id="load-test-stages" class="table-wrap"></div><p class="panel-note">Synthetic loopback WebSocket clients; separate test server and in-memory session identities. p95 is the time within which 95% of measured successes finished. CPU is percentage of one logical core; memory is test-server RSS.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Traffic and recovery</h2></div><div id="load-test-traffic" class="table-wrap"></div><p class="panel-note">An odd group can leave one person waiting; Next can leave other users unmatched. Intentional stress-limit rejections are separate from unexpected errors.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Behavior stress tests</h2></div><div id="load-test-behaviors" class="table-wrap"></div><p class="panel-note">Latest completed or failed run for each scenario. Start/Next/Stop count synthetic backend actions, not browser clicks. Expected throttling is only allowed in the click-limits scenario.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Lifecycle and cleanup checks</h2></div><div id="load-test-cleanup" class="table-wrap"></div><p class="panel-note">Zero remaining entries means test sockets, waiting users, match references, report-target maps and skip references were cleared. RSS is sampled before workload and after cleanup; growth alone is not proof of a memory leak.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Run history</h2></div><div id="load-test-history" class="table-wrap"></div><p class="panel-note">Use the local PowerShell runner to start a test. No live users, database writes, video streams, external targets, or internet capacity measurements. Optional PostgreSQL SELECT 1 timing is a separate read-only baseline, not application database load.</p></section>
       </section>
       <section id="reports" class="view" hidden>
         <div class="panel"><div class="panel-head"><h2>Reports</h2><select id="report-filter" aria-label="Filter reports"><option value="all">All statuses</option><option value="pending">Pending</option><option value="actioned">Actioned</option><option value="dismissed">Dismissed</option></select></div><p class="panel-note">Latest 100, pending first. Reports are allegations; review before banning. No chat recording or transcript is available.</p><div id="report-table" class="table-wrap"></div></div>

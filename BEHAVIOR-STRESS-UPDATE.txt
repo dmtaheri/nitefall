@@ -1,0 +1,94 @@
+NITEFALL — BEHAVIOR STRESS TESTING
+==================================
+Apply on top of Nitefall-Load-Testing-Update. No new npm packages, SQL
+migration, paid services or public frontend changes. Uses the existing local
+runner, authenticated admin Load Testing tab and private result directory.
+
+INSTALL (from the existing Nitefall project folder)
+1. Pause watchdog:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Pause
+   Wait up to 45 seconds. Verify Status is paused and childPid is null.
+2. Extract ZIP into project root (not a new subfolder), replacing files.
+3. Run:
+   node tests/behavior-load.cjs
+   node tests/load-testing.cjs
+   node tests/security-hardening.cjs
+   node tests/admin.cjs
+4. Resume:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Resume
+5. Run the small smoke suite:
+   node scripts/Run-NitefallLoadTest.cjs --behavior-suite --clients 10
+6. Open private admin at http://127.0.0.1:3001/ and refresh Load Testing.
+   Check each scenario's status, errors/timeouts and remaining entries.
+7. When ready, run:
+   node scripts/Run-NitefallLoadTest.cjs --behavior-suite --clients 100
+8. Separately run a sustained scenario:
+   node scripts/Run-NitefallLoadTest.cjs --behavior endurance --clients 100 --minutes 15
+   For a 30-minute run, use --minutes 30. Ctrl+C cancels.
+
+PROFILES (choose --behavior NAME --clients 10|25|50|100)
+  rapid-skip      Nine rounds of Next with 600/1200/2200 ms pacing,
+                  plus brief leave/rejoin settling delays.
+  friday-rush     All connected clients submit Start concurrently.
+                  Simulates the joining rush after matching opens.
+  start-stop      Eight rounds of Stop and Start across all clients.
+  refresh         Three waves of 10% of clients closing and reconnecting
+                  using the same synthetic anonymous session.
+  disconnect      Three waves of 10% of clients whose transport is closed
+                  by the test server, followed by reconnection. The fixture
+                  checks old matches disappear. Not actual Wi-Fi loss.
+  duplicate-tabs  Pairs of sockets share a synthetic session; second tabs
+                  try to join while their first tab is matched or waiting.
+  idle-queue      A deliberately incompatible radius/location remains
+                  unmatched for 30 seconds; leaves safely.
+  click-limits    One client alternates Next with new partners quickly,
+                  tests safe exit and subsequent join cooldown; another
+                  submits 96 Start requests in bounded batches. The
+                  production join threshold and Next minimum gap apply.
+  endurance       15 or 30 minutes of rotating Next, Stop, Start, chat and
+                  periodic reconnects; dashboard heartbeat every ~15s.
+
+For example:
+   node scripts/Run-NitefallLoadTest.cjs --behavior rapid-skip --clients 100
+The suite runs the first eight scenarios in isolated stages, sequentially.
+Endurance must be started separately (default 15 minutes).
+Original --users, --suite, --stress and optional --db-probe remain available.
+--db-probe is still only a read-only separate SELECT 1 baseline.
+
+DASHBOARD
+The existing six metric cards, latest stages, traffic/recovery and history
+remain. The Behavior stress tests and Lifecycle and cleanup checks tables
+preserve the latest result for each scenario, even after another profile
+runs. History retains up to 20 previous runs. A Passed scenario requires
+completed workload, no unexpected errors or timeouts, no DB probe failures,
+and zero residual sockets/waiting/matches/report-target/skip maps. Ordinary
+already-matched races and expected click throttling are not failures.
+The click-limits profile explicitly checks Start throttling and safe Next
+exit/cooldown. One 'Next' rate-limit decision may cause multiple subsequent
+rejections; total backend limit events and expected ACK rejections can differ.
+Peak concurrent clients includes secondary tabs. An odd group can naturally
+leave someone unmatched. Peak RAM, initial/final RSS and CPU are test-child
+measurements; RSS increase alone is not proof of a leak.
+
+ISOLATION / LIMITATIONS
+- Maximum 100 synthetic test sockets. Child server binds to a temporary
+  loopback port, never a production endpoint or arbitrary URL.
+- No real users, no actual browser UI clicks, no webcam/microphone, no
+  genuine WebRTC streams, no tunnel traffic and no database writes.
+- Both the local production server and test share your PC's resources.
+  Run heavier tests off-session; no recurring stress schedule is installed.
+- Short stages have a 120s safety cap, endurance a 40-minute cap.
+- No real Friday scheduling, production rate limits, session authentication,
+  session creation quota, or public website UI are changed. Friday opens
+  only in the isolated child. The only shared matcher code change is an
+  internal aggregate count helper, not a new endpoint or behavior change.
+- The test harness uses temporary synthetic identities and no production DB.
+  The duplicate-tab scenario permits two connections per test identity
+  deliberately, so actual matcher session exclusion is tested.
+- The update was verified with actual matchmaking/rate/security handlers,
+  simulated 10/25/100 clients in all profiles, accelerated 30-minute
+  endurance (10,584 joins; 6,520 Next events; 320 refreshes), result
+  validation, dashboard rendering, and existing admin/security regressions.
+  Socket.IO is installed on your PC but unavailable in the authoring
+  environment: run the actual transport suite and 15-minute test on your PC
+  before committing. No public production traffic capacity claim is made.

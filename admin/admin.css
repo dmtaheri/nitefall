@@ -27,3 +27,6 @@
 #dependency-audit-metrics{margin:0 18px 14px}
 #dependency-audit-metrics article{min-height:105px;padding:14px 16px}
 #dependency-audit-packages{margin-bottom:14px}
+
+/* The private navigation can scroll on shorter desktop windows. */
+@media(min-width:621px){.sidebar nav{min-height:0;overflow-y:auto}}
