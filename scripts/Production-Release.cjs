@@ -14,10 +14,10 @@ const data=path.join(prod,'PostgreSQL','data'),secrets=path.join(doc,'Nitefall-S
 const deployments=path.join(prod,'Deployment'),releases=path.join(prod,'Releases');
 const stateFile=path.join(deployments,'state.json'),lock=path.join(deployments,'controller.lock');
 let quitting=false, liveChild=null, pgStarted=false, lockFd=null;
-const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP','LANG','TZ','USERNAME','USERDOMAIN'].includes(k.toUpperCase())));
+const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP','LANG','TZ','USERNAME','USERDOMAIN','OS','SYSTEMDRIVE','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMDATA','COMMONPROGRAMFILES','HOMEDRIVE','HOMEPATH','PUBLIC','COMPUTERNAME','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE'].includes(k.toUpperCase())));
 const cleanEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!(/^(PG|NITEFALL_|NODE_ENV$|NODE_OPTIONS$|DATABASE_URL$)/i.test(k))));
 function run(exe,args,{cwd=dev,timeout=120000,quiet=false,allowFailure=false,env=cleanEnv}={}) {
-  const r=spawnSync(exe,args,{cwd,env,encoding:'utf8',windowsHide:true,timeout,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']});
+  const r=spawnSync(exe,args,{cwd,env,encoding:'utf8',windowsHide:true,timeout,maxBuffer:8*1024*1024,stdio:path.basename(exe).toLowerCase()==='pg_ctl.exe'&&args.some(a=>a==='start'||a==='stop')?'ignore':['ignore','pipe','pipe']});
   if(r.error)throw Error(path.basename(exe)+' could not run: '+r.error.code);
   if(r.status!==0&&!allowFailure)throw Error(path.basename(exe)+' failed (exit '+r.status+'). '+(quiet?'':(r.stderr||'').trim().slice(-1000)));
   return r;
