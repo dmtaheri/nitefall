@@ -4,6 +4,7 @@ let csrf=null, data=null, activeTab='overview', busy=false, refreshBusy=false, g
 const tabs={
  overview:['Overview','Live moderation and service activity'],
  analytics:['Analytics','Usage, matchmaking and growth'],
+ schedule:['Schedule','Friday matchmaking availability and private testing'],
  connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits and recent rejected activity'],
  reports:['Reports','Review submissions from anonymous sessions'],
@@ -44,6 +45,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(tab==='analytics')loadAnalytics();
  if(tab==='security')loadSecurity();
  if(tab==='connections')loadConnections();
+ if(tab==='schedule')loadSchedule();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -78,7 +80,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -130,6 +132,36 @@ async function loadAnalytics(){
  catch(e){if(ticket===analyticsTicket&&session===generation)$('analytics-status').textContent='Analytics unavailable. Data may be stale. '+e.message}
 }
 $('analytics-range').addEventListener('change',()=>{$('analytics-status').textContent='Loading selected date range…';loadAnalytics()});
+let scheduleTicket=0,scheduleBusy=false;
+const easternDate=value=>new Date(value).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+function renderSchedule(r){
+ const root=$('schedule-metrics');root.replaceChildren();
+ const cards=[
+ ['Matchmaking',r.matchingOpen?'Open':'Closed',r.testUntil?'Private testing override active':'Normal Friday schedule'],
+ ['Friday session',r.scheduledOpen?'Live':'Upcoming',easternDate(r.start)+' – '+easternDate(r.end)],
+ ['Testing override',r.testUntil?'Enabled':'Off',r.testUntil?'Expires '+easternDate(r.testUntil):'Restarts always disable override']
+ ];
+ for(const [name,value,note] of cards){const a=element('article');a.append(element('span',name),element('strong',value),element('small',note));root.append(a)}
+ $('schedule-status').textContent='Server time: '+easternDate(r.serverNow)+' · Fridays, 8–10 PM ET'+(r.lastChangedAt?' · Last override change: '+easternDate(r.lastChangedAt):'');
+ $('schedule-enable').disabled=scheduleBusy||!!r.testUntil;
+ $('schedule-disable').disabled=scheduleBusy||!r.testUntil;
+}
+async function loadSchedule(){
+ if(!csrf||activeTab!=='schedule'||scheduleBusy)return;
+ const ticket=++scheduleTicket,session=generation;
+ try{const result=await api('schedule');if(ticket===scheduleTicket&&session===generation&&activeTab==='schedule')renderSchedule(result)}
+ catch(e){if(ticket===scheduleTicket&&session===generation){$('schedule-status').textContent='Schedule unavailable. '+e.message;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true}}
+}
+async function changeSchedule(enabled){
+ if(scheduleBusy||!csrf)return;
+ if(!confirm(enabled?'Open matchmaking for all invited testers for one hour?':'Return to the normal Friday schedule?'))return;
+ scheduleBusy=true;++scheduleTicket;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true;
+ try{await api('schedule',{enabled});notice(enabled?'Private test window enabled.':'Normal Friday schedule restored.')}
+ catch(e){notice(e.message,true)}
+ finally{scheduleBusy=false;loadSchedule()}
+}
+$('schedule-enable').addEventListener('click',()=>changeSchedule(true));
+$('schedule-disable').addEventListener('click',()=>changeSchedule(false));
 let connectionTicket=0;
 function renderConnections(r){
  const root=$('connections-metrics');root.replaceChildren();

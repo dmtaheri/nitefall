@@ -1,0 +1,64 @@
+NITEFALL — SERVER FRIDAY SCHEDULING
+Install after the STUN and Friday Card updates. No DB changes, new npm
+dependencies, secrets, paid services, or CSS replacements required.
+
+1. Stop Node. From your existing project folder:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+   Expand-Archive -Path "$HOME\Downloads\Nitefall-Friday-Schedule-Update.zip" -DestinationPath . -Force
+   node apply-friday-schedule-ui.cjs
+
+   Targeted app.js patch preserves existing edits and CSS. Safe to rerun.
+   If it reports unexpected code, stop and do not start the new server
+   until the patch is resolved.
+
+2. Run:
+   node tests/friday-schedule.cjs
+   node tests/friday-schedule-ui.cjs
+   node tests/friday-card.cjs
+   node tests/connections.cjs
+   node tests/admin.cjs
+
+3. Restart:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+   Look for Friday scheduling active: 8–10 PM Eastern; private override off.
+   Keep ngrok password-protected and tunnel port 3000 only.
+   Refresh the public site and local admin page (Ctrl+F5).
+
+4. Test outside Friday 8–10 PM Eastern:
+   - Start should explain that new sessions are closed. Countdown shows
+     the next regular Friday session; it uses server-synchronized time
+     once the authenticated socket receives schedule state.
+   - On your computer, manually enter http://127.0.0.1:3001/ and sign in.
+     Click Schedule, then Enable 1-hour test and confirm.
+   - On phone and computer, Start and match as normal. The override
+     opens matchmaking globally for invited testers, not just admin.
+   - While in the queue, turn off the override. The waiting search
+     ends and media is released. Existing active calls continue.
+   - While in a call, turn off override outside the regular window:
+     verify video/text remain connected; Next ends that call and
+     cannot start another. Admin override automatically expires after
+     60 minutes and always resets on Node restart.
+   - On regular Fridays, normal matchmaking remains open regardless
+     of disabling the extra test override.
+
+Implementation details:
+- Server time and America/New_York calendar determine every join;
+  no browser clock, eventMode flag or spoofed client override controls it.
+- Every join checks availability; a 1-second server sweep closes the
+  queue at the end or drains expired searches after a missed boundary.
+  Existing matched sessions are not forcibly closed.
+- Server sends authenticated socket schedule on connect, changes,
+  and periodically (15s). The UI estimates elapsed time using the
+  monotonic clock where available. The regular Friday countdown stays
+  visible during an out-of-hours private override, so the public-facing
+  reminder still refers to the next regular Friday session. Start can
+  work with override enabled even when the countdown has not reached 0.
+- Schedule override is in server memory; no persistent change log
+  yet. Local authorized POST with CSRF protection only. Last change
+  shown in Schedule. Never expose admin port 3001.
+- Standalone offline HTML simulation still runs in practice mode; this
+  is not a backend bypass. The live server always enforces scheduling.
+- SMS remains simulated. This does not send reminders.
+- Tests cover fake clocks, simulated media/socket/DB and real loopback
+  admin HTTP. Real Windows/iPhone/ngrok behavior requires your test.

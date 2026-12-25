@@ -8,7 +8,7 @@ const statuses = new Set(['pending','dismissed','actioned']);
 const active = 'lifted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())';
 function problem(status,message){return Object.assign(new Error(message),{status});}
 
-function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot){
+function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, schedule, onScheduleChange){
     async function transaction(fn){
         const client=await pool.connect();
         try { await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result; }
@@ -23,6 +23,12 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot){
         analytics(days){return readAnalytics(pool,days)},
         security(){return securitySnapshot()},
         connections(){return connectionSnapshot()},
+        schedule(){return schedule.snapshot()},
+        setSchedule(data){
+            if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw problem(400,'Choose a valid test override.');
+            schedule.setOverride(data.enabled);
+            return onScheduleChange();
+        },
         async overview(){
             const [counts,reports,sessions,bans,actions]=await Promise.all([
                 pool.query("SELECT (SELECT count(id)::int FROM nitefall.reports WHERE status='pending') AS pending_reports, (SELECT count(session_id)::int FROM nitefall.bans WHERE "+active+") AS active_bans"),

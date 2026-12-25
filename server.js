@@ -12,6 +12,7 @@ const { createBanStore, enforceBans } = require('./bans');
 const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
+const { createFridaySchedule } = require('./friday-schedule');
 const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
@@ -44,6 +45,7 @@ const app = express();
 const server = http.createServer(app);
 const limits=createRateLimits();
 const connections=createConnectionStats();
+const schedule=createFridaySchedule();
 const locations=createLocationService({limits});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
@@ -97,6 +99,17 @@ app.get('/api/health', async (req, res) => {
     });
 });
 
+let lastScheduleKey='',lastSchedulePush=0;
+function publishSchedule(force=false){
+    const state=schedule.snapshot();
+    registerMatchmaking.drainClosedQueue(io,analytics,state);
+    const key=JSON.stringify([state.start,state.scheduledOpen,state.testUntil,state.matchingOpen]);
+    if(force||key!==lastScheduleKey||state.serverNow-lastSchedulePush>=15000){
+        lastScheduleKey=key;lastSchedulePush=state.serverNow;
+        io.emit('session:schedule',state);
+    }
+    return state;
+}
 io.on('connection', socket => {
     console.log('Client connected:', socket.id);
 
@@ -107,7 +120,8 @@ io.on('connection', socket => {
         return;
     }
     locations.attach(socket);
-    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections);
+    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections, schedule);
+    socket.emit('session:schedule',schedule.snapshot());
     analytics.observe(io.of('/').sockets);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
@@ -138,7 +152,7 @@ async function startPrivateAdmin() {
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot());
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true));
         const privateServer=createAdminServer({password,store});
         privateServer.on('error',err=>{
             console.error('Private admin listener unavailable:',err.code||'listener-error');
@@ -190,12 +204,13 @@ async function start() {
     await analytics.flush();
     const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep();locations.sweep()},5000);
     sample.unref();
-    server.on('close', () => {clearInterval(poll);clearInterval(sample);});
+    const schedulePoll=setInterval(publishSchedule,1000);schedulePoll.unref();
+    server.on('close', () => {clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);});
     let stopping=false;
     async function shutdown(){
         if(stopping)return;
         stopping=true;
-        clearInterval(poll);clearInterval(sample);
+        clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);
         const timeout=setTimeout(()=>process.exit(0),15000);timeout.unref();
         io.disconnectSockets(true);
         try{
@@ -213,6 +228,7 @@ async function start() {
         console.log('Backend rate limiting active');
         console.log('Backend location validation active');
         console.log('STUN-only connection diagnostics active (no TURN)');
+        console.log('Friday scheduling active: 8–10 PM Eastern; private override off');
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });

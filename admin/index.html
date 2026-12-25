@@ -29,6 +29,7 @@
       <nav aria-label="Dashboard sections">
         <button data-tab="overview" class="selected">Overview</button>
         <button data-tab="analytics">Analytics</button>
+        <button data-tab="schedule">Schedule</button>
         <button data-tab="connections">Connections</button>
         <button data-tab="security">Security</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
@@ -67,6 +68,15 @@
           <section class="panel"><div class="panel-head"><h2>Device breakdown</h2></div><p class="panel-note">One device category per session per day; browser-reported.</p><div id="analytics-devices" class="table-wrap"></div></section>
         </div>
         <section class="panel"><div class="panel-head"><h2>Daily activity</h2></div><div id="analytics-daily" class="table-wrap"></div><p class="panel-note analytics-footnote">Matches count server-created pairs, not verified video connections. Friday returns count sessions also seen the previous Friday, across the whole day; seven-day session expiration limits this metric. Reports and dashboard bans include existing records; they are not verified violations. Rates per 100 matches use recorded dates, not match-linked cohorts; they can exceed 100 and may include earlier reports or bans on the first recorded day. Private test traffic is included.</p></section>
+      </section>
+      <section id="schedule" class="view" hidden>
+        <p id="schedule-status" class="panel-note" role="status">Loading schedule…</p>
+        <div class="metrics" id="schedule-metrics"></div>
+        <section class="panel">
+          <div class="panel-head"><h2>Private testing override</h2></div>
+          <p class="panel-note">The normal schedule is enforced by the server. Enable a one-hour test window for invited testers only. It expires automatically and resets on Node restart. Turning it off restores the regular Friday schedule immediately. Existing conversations can finish; waiting searches end when matchmaking closes.</p>
+          <div class="panel-head"><button class="primary" id="schedule-enable" disabled>Enable 1-hour test</button><button id="schedule-disable" disabled>Return to Friday schedule</button></div>
+        </section>
       </section>
       <section id="connections" class="view" hidden>
         <p id="connections-status" class="panel-note" role="status">Loading connection diagnostics…</p>

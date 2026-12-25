@@ -67,7 +67,7 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections) {
+function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections, schedule) {
     const sid=()=>sessionId(socket);
     function reject(respond,result){
         return respond({status:result.status,retryAfterMs:result.retryAfterMs});
@@ -110,6 +110,13 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         }
         const budget=limits?.join(sid());
         if(budget&&!budget.allowed)return reject(respond,budget);
+        // Every join, including private-test clients and forged request payloads,
+        // is subject to the same server-owned Friday availability.
+        const availability=schedule?.snapshot();
+        if(availability){
+            registerMatchmaking.drainClosedQueue(io,analytics,availability);
+            if(!availability.matchingOpen)return respond({status:'schedule-closed',schedule:availability});
+        }
         const resolved=locations?locations.resolve(socket,data):null;
         if(locations&&resolved.status!=='ready'){
             if(resolved.status==='invalid-location')invalid('join');
@@ -134,6 +141,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         };
         const locationBudget=limits?.location(sid(),user);
         if(locationBudget&&!locationBudget.allowed)return reject(respond,locationBudget);
+        if(availability)user.openUntil=availability.openUntil;
         waiting.delete(socket.id);
         if(locations)socket.data.locationSource=user.source;
         analytics?.searchStart(socket.id,user);
@@ -154,6 +162,15 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
             const distance = distanceMiles(user, other);
             if (distance > user.radius || distance > other.radius) continue;
 
+            if(schedule){
+                const latest=schedule.snapshot();
+                if(!latest.matchingOpen){registerMatchmaking.drainClosedQueue(io,analytics,latest);analytics?.searchEnd(socket.id,false);return respond({status:'schedule-closed',schedule:latest})}
+                if(other.openUntil<=latest.serverNow){
+                    // Previously expired search (for instance after server sleep).
+                    waiting.delete(id);analytics?.searchEnd(id,false);
+                    io.to(id).emit('queue:schedule-closed',latest);continue;
+                }
+            }
             waiting.delete(id);
             const matchId = randomUUID();
             analytics?.matchStart(matchId,socket.id,id);
@@ -168,6 +185,11 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
             io.to(id).emit('match:found', { matchId, requestId: other.requestId, initiator: false });
             console.log('Match created');
             return respond({ status: 'matched' });
+        }
+        if(schedule){
+            const latest=schedule.snapshot();
+            if(!latest.matchingOpen){registerMatchmaking.drainClosedQueue(io,analytics,latest);analytics?.searchEnd(socket.id,false);return respond({status:'schedule-closed',schedule:latest})}
+            user.openUntil=latest.openUntil;
         }
         waiting.set(socket.id, user);
         console.log('Waiting users:', waiting.size);
@@ -355,6 +377,16 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         }
     });
 }
+
+// End searches at closing (or after a missed boundary) without ending active calls.
+registerMatchmaking.drainClosedQueue=function(io,analytics,state){
+    for(const [id,user] of waiting){
+        if(!state.matchingOpen||(Number.isFinite(user.openUntil)&&user.openUntil<=state.serverNow)){
+            waiting.delete(id);analytics?.searchEnd(id,false);
+            io.to(id).emit('queue:schedule-closed',state);
+        }else user.openUntil=state.openUntil;
+    }
+};
 
 // Administrator-only aggregate snapshot; no message or media content.
 registerMatchmaking.getStats = function(io) {

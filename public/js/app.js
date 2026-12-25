@@ -71,7 +71,16 @@ let locationAnchor=null,locationStatus="idle",locationMessage="",locationRequest
 const easternClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function easternParts(ts){return Object.fromEntries(easternClock.formatToParts(new Date(ts)).filter(x=>x.type!=='literal').map(x=>[x.type,Number(x.value)]))}
 function easternEpoch(y,m,d,h){let target=Date.UTC(y,m-1,d,h,0,0),guess=target;for(let i=0;i<3;i++){let p=easternParts(guess);let observed=Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second);guess+=target-observed;}return guess;}
-function fridayEvent(now=Date.now()){
+// Server timestamp + elapsed monotonic browser time, resynced by Socket.IO.
+let liveSchedule=null,liveScheduleAt=0;
+function scheduleTick(){return typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now():Date.now()}
+function scheduleNow(){return liveSchedule?liveSchedule.serverNow+Math.max(0,scheduleTick()-liveScheduleAt):Date.now()}
+function acceptLiveSchedule(state){
+ if(!state||!Number.isFinite(state.serverNow)||!Number.isFinite(state.start)||!Number.isFinite(state.end)||
+    typeof state.matchingOpen!=='boolean'||(state.matchingOpen&&!Number.isFinite(state.openUntil)))return false;
+ liveSchedule=state;liveScheduleAt=scheduleTick();return true;
+}
+function fridayEvent(now=scheduleNow()){
  const p=easternParts(now),day=new Date(Date.UTC(p.year,p.month-1,p.day)),weekday=day.getUTCDay();
  day.setUTCDate(day.getUTCDate()+((5-weekday+7)%7));
  const fromDay=()=>easternEpoch(day.getUTCFullYear(),day.getUTCMonth()+1,day.getUTCDate(),20);
@@ -83,12 +92,12 @@ const dateFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York'
 function eventDate(ts){return dateFormatter.format(new Date(ts))}
 function eventPanelDate(ts){return eventDate(ts).replace(/^Friday, /,'')}
 function countdown(ms){let t=Math.max(0,Math.ceil(ms/60000)),d=Math.floor(t/1440),h=Math.floor((t%1440)/60),m=t%60;const unit=(n,name)=>n+' '+name+(n===1?'':'s');return [...(d?[unit(d,'day')]:[]),...(d||h?[unit(h,'hour')]:[]),unit(m,'minute')].join(', ')}
-function reminderEvent(now=Date.now()){const next=fridayEvent(now);return now<next.start-600000?next:fridayEvent(next.end+1)}
+function reminderEvent(now=scheduleNow()){const next=fridayEvent(now);return now<next.start-600000?next:fridayEvent(next.end+1)}
 function reminderSaved(){return rsvp===reminderEvent().start&&/^\d{4}$/.test(reminderLast4)}
 function onlineCountText(){return Number.isSafeInteger(verifiedOnlineCount)&&verifiedOnlineCount>=0?verifiedOnlineCount.toLocaleString('en-US')+' people nearby':'Online count unavailable · Demo'}
 function eventBanner(){
  const e=fridayEvent(),reserved=reminderSaved();
- return '<section id="friday" class="studio-event" aria-label="Friday night linkup"><div class="studio-event-status" id="event-status">'+(e.open?'<span class="event-dot live"></span>Friday session open · Demo':'Friday night.')+'</div><div class="studio-event-hours">8–10 PM ET</div><div class="studio-event-date"><strong id="event-date">'+eventPanelDate(e.start)+'</strong><span aria-hidden="true">·</span><span id="event-count-label">'+(e.open?'Ends in':'Starts in')+'</span></div><div class="studio-event-count"><strong id="event-count" role="timer" aria-label="'+(e.open?'Time remaining':'Time until next session')+'">'+countdown((e.open?e.end:e.start)-Date.now())+'</strong></div><button id="event-cta" type="button" class="btn studio-rsvp" data-action="friday-event">'+(e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder')+'</button><span id="event-disclaimer" class="studio-event-note">'+(e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only')+'</span></section>';
+ return '<section id="friday" class="studio-event" aria-label="Friday night linkup"><div class="studio-event-status" id="event-status">'+(e.open?'<span class="event-dot live"></span>Friday session open · Demo':'Friday night.')+'</div><div class="studio-event-hours">8–10 PM ET</div><div class="studio-event-date"><strong id="event-date">'+eventPanelDate(e.start)+'</strong><span aria-hidden="true">·</span><span id="event-count-label">'+(e.open?'Ends in':'Starts in')+'</span></div><div class="studio-event-count"><strong id="event-count" role="timer" aria-label="'+(e.open?'Time remaining':'Time until next session')+'">'+countdown((e.open?e.end:e.start)-scheduleNow())+'</strong></div><button id="event-cta" type="button" class="btn studio-rsvp" data-action="friday-event">'+(e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder')+'</button><span id="event-disclaimer" class="studio-event-note">'+(e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only')+'</span></section>';
 }
 
 function refreshEvent(){
@@ -96,7 +105,7 @@ function refreshEvent(){
   closeDialog();stopCamera();stopMic();go('lobby');notify('Camera and microphone are required to search.');return
  }
  const wait=$('#queue-wait-detail');if(wait)wait.textContent=queueWaitText();
- const e=fridayEvent(),now=Date.now();
+ const e=fridayEvent(),now=scheduleNow();
  const status=$('#event-status'),label=$('#event-count-label'),count=$('#event-count'),date=$('#event-date'),cta=$('#event-cta'),disclaimer=$('#event-disclaimer');
  if(status){status.hidden=false;const next=e.open?'Friday session open · Demo':'Friday night.';if(status.textContent!==next)status.innerHTML=(e.open?'<span class="event-dot live"></span>':'')+next;}
  if(label){label.hidden=false;label.textContent=e.open?'Ends in':'Starts in';}
@@ -106,7 +115,8 @@ function refreshEvent(){
  if(cta)cta.textContent=e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder';
  if(disclaimer)disclaimer.textContent=e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only';
  const rc=$('#reservation-count');if(rc)rc.textContent=countdown(reminderEvent(now).start-600000-now);const remaining=$('#event-remaining');if(remaining)remaining.textContent=e.open?'Friday session':'Friday matching closed · Current chat can continue';
- if(eventMode&&!e.open&&['lobby','queue','none'].includes(page)){closeDialog();recordOutcome('Session ended');eventMode=false;go('home');notify('The Friday session has ended. See you next week!');}
+ if(localMatchMode&&liveSchedule&&!matchingAllowed()&&page==='queue'){endClosedSearch();return}
+ if(eventMode&&!matchingAllowed()&&['lobby','queue','none'].includes(page)){closeDialog();recordOutcome('Session ended');eventMode=false;go('home');notify('The Friday session has ended. See you next week!');}
 }
 function fridayAction(){const e=fridayEvent();if(e.open){beginFlow('event');return;}openReminderPopup()}
 function showFriday(){eventMode=false;closeDialog();if(page!=='home')go('home');$('#friday').scrollIntoView({behavior:'smooth'});}
@@ -371,6 +381,7 @@ function pool(){
 function beginFlow(purpose,from=page){
  if(localMatchMode&&liveBanNotice&&['event','practice'].includes(purpose)){openLiveBan();return}
  if(page==='service')return;
+ if(localMatchMode&&['event','practice'].includes(purpose)&&!matchingAllowed()){endClosedSearch();return}
  closeDialog();onboardPurpose=purpose;returnPage=['home','reservation','lobby'].includes(from)?from:['queue','none'].includes(from)?'lobby':'home';
  if(purpose==='edit'){openLocationPopup();return}
  if(!locationAnchor){openLocationPopup(purpose);return}
@@ -904,11 +915,19 @@ function allowMatchAction(action){
 }
 function stop(reason='leave'){leaveLiveQueue(reason);queueStartedAt=null;waitMetricStart=null;autoMediaStart=null;recordOutcome('Left');cancelMatchTimer();current=null;chat=[];connectionPhase='idle';connectionNotice='';expandedTile=''}
 function go(p,reason='leave'){if(localMatchMode&&liveBanNotice)p='banned';if(p==='home'||p==='banned'){stopCamera();stopMic()}if(page==='onboard'&&p!=='onboard'){if(editingSnapshot){prefs=editingSnapshot;editingSnapshot=null}if(locationStatus==='requesting'){locationRequest++;locationStatus='idle';locationMessage=''}}stop(reason);page=p;render();window.scrollTo({top:0,behavior:'instant'})}
-function matchingAllowed(){return !eventMode||fridayEvent().open}
+function matchingAllowed(){
+ // The server always enforces availability, even before the first UI sync.
+ if(localMatchMode)return !liveSchedule||(liveSchedule.matchingOpen&&scheduleNow()<liveSchedule.openUntil);
+ return !eventMode||fridayEvent().open
+}
+function endClosedSearch(message='Friday sessions are open from 8–10 PM Eastern.'){
+ closeDialog();pendingStartPurpose=null;eventMode=false;
+ stopCamera();stopMic();go('home','stop');notify(message)
+}
 function start(keepWaiting=true,reason='leave'){
  if(localMatchMode&&liveBanNotice){openLiveBan();return}
  if(page==='service')return;
- if(!matchingAllowed()){eventMode=false;go('home');notify('Friday sessions are open from 8–10 PM Eastern. You can practice anytime.');return}
+ if(!matchingAllowed()){if(localMatchMode){endClosedSearch();return}eventMode=false;go('home');notify('Friday sessions are open from 8–10 PM Eastern. You can practice anytime.');return}
  if(page==='onboard'&&editingSnapshot){prefs=editingSnapshot;editingSnapshot=null}
  if(!approved||!locationAnchor){beginFlow(eventMode?'event':'practice');return}
  if(localMatchMode&&!liveMediaConsent){requestLiveMediaConsent(keepWaiting);return}
@@ -1007,7 +1026,7 @@ function policyContents(){
  '<details><summary>Advertising &amp; sponsorships</summary><div class="policy-detail"><h3>Current demo</h3><p>The supplied HTML does not run an advertising network, sell advertising data or charge users. No sponsors are represented as active.</p><h3>Future advertising</h3><p>Any paid placement or sponsorship should be clearly identified as advertising. Before enabling ad partners, explain relevant data collection, sharing, purposes, choices and any applicable consent or opt-out rights. Nitefall should not sell precise location or use intimate conversation content for advertising. Production privacy terms must reflect actual integrations, and applicable restrictions on sensitive information and minors must be respected.</p></div></details>' +
  '<details><summary>Disputes, governing law &amp; changes</summary><div class="policy-detail"><h3>Contact and resolution</h3><p>For prototype questions, use the channel where the demo was provided. Before public launch, the operator must publish an accurate legal entity name, business contact and complaint process. A live complaint process should provide reasonable acknowledgment and review and preserve users\' applicable legal and regulatory remedies.</p><h3>Governing law and venue</h3><p>Final jurisdiction, venue and dispute procedures will depend on the operator\'s legal entity and applicable consumer law. These draft terms do not establish mandatory arbitration, a class-action waiver, an exclusive court, or a specific governing jurisdiction. No provision is intended to restrict nonwaivable rights. Material changes to live terms should be identified, dated and presented for renewed agreement where appropriate.</p></div></details>' +
  '<details><summary>About Nitefall</summary><div class="policy-detail"><p><strong>An Omegle alternative for people in your area.</strong></p><p>Nitefall is an independent 18+ local video chat concept for DC, Maryland and Virginia. Meet people nearby without a profile or account. Initial sessions are Fridays from 8–10 PM Eastern; live launch and future availability are not yet announced. Nitefall is not affiliated with Omegle.</p><h3>Operator information</h3><p>This is an independent prototype. The registered business name, jurisdiction, business address and verified public contact will be supplied before live launch; no corporate registration or endorsement is claimed.</p></div></details>' +
- '<details><summary>Frequently asked questions</summary><div class="policy-detail"><h3>Do I need an account?</h3><p>No profile or login is needed in this demo. Adults must confirm eligibility and accept the rules.</p><h3>How does matching work?</h3><p>Choose a DMV city and distance, enable your devices, and start. Prototype matching uses fictional guests within both search distances and automatically retries when nobody is available. Real matchmaking needs a backend.</p><h3>When is Nitefall open?</h3><p>The planned initial sessions are Fridays, 8–10 PM Eastern. Practice mode is available anytime in this HTML.</p><h3>Does my camera connect to anyone?</h3><p>Not yet. Local preview and microphone input work with browser permission, but there are no real video calls. Next and Stop leave the simulated conversation.</p><h3>How do I get a reminder?</h3><p>Use Text me a reminder. The planned reminder arrives 10 minutes before the event; the prototype does not send texts.</p></div></details>' +
+ '<details><summary>Frequently asked questions</summary><div class="policy-detail"><h3>Do I need an account?</h3><p>No profile or login is needed in this demo. Adults must confirm eligibility and accept the rules.</p><h3>How does matching work?</h3><p>Choose a DMV city and distance, enable your devices, and start. Prototype matching uses fictional guests within both search distances and automatically retries when nobody is available. Real matchmaking needs a backend.</p><h3>When is Nitefall open?</h3><p>'+(localMatchMode?'The server opens new matches Fridays, 8–10 PM Eastern; invited private testers can use a temporary administrator override. Existing conversations can continue after closing.':'The planned initial sessions are Fridays, 8–10 PM Eastern. Standalone simulation practice is available anytime.')+'</p><h3>Does my camera connect to anyone?</h3><p>Not yet. Local preview and microphone input work with browser permission, but there are no real video calls. Next and Stop leave the simulated conversation.</p><h3>How do I get a reminder?</h3><p>Use Text me a reminder. The planned reminder arrives 10 minutes before the event; the prototype does not send texts.</p></div></details>' +
  '<details><summary>Accessibility</summary><div class="policy-detail"><p>Nitefall aims to support keyboard navigation, visible focus, labelled inputs, responsive layouts and understandable status messages. These are design goals, not a claim of full accessibility conformance. If a feature is difficult to use, submit the accessibility inquiry preview. A real support channel, accessibility testing with assistive technologies and a review before public launch are planned.</p><div class="policy-actions">'+btn('Report accessibility issue','support:accessibility','outline')+'</div></div></details>' +
  '<details><summary>Advertise &amp; partner with Nitefall</summary><div class="policy-detail"><p>Local businesses, campus organizations, venues and community groups can explore potential sponsorships and partnerships. No paid placements, sponsor agreements or campus affiliations are active. Any future advertising should be clearly labelled and separate from matchmaking. No accounts or payment details are required in this demo.</p><div class="policy-actions">'+btn('Advertising inquiry','support:advertise','outline')+btn('Partnership inquiry','support:partnership','outline')+'</div></div></details>' +
  '<details><summary>Referral links &amp; campaign attribution</summary><div class="policy-detail"><p>Create a link for a campus poster, local partner or invitation. A short campaign code identifies the campaign—not the individual. Once hosted, the URL can be used for a QR code. This prototype recognizes a campaign code for the current page. If optional local metrics are enabled, it counts completed simulated matches by campaign on this browser, but does not transmit analytics or measure real conversions. Hosting infrastructure may separately log requested URLs.</p><div class="policy-actions">'+btn('Create campaign link','campaign-open','outline')+'</div></div></details>' +
@@ -1210,7 +1229,8 @@ function liveQueueJoin(){
  if(!liveSocket?.connected||!networkAvailable()){
   connectionPhase='reconnecting';connectionNotice='Waiting for the local server.';render();return
  }
- if(!approved||!locationAnchor||!mediaReady()||!matchingAllowed()){go('lobby');return}
+ if(!matchingAllowed()){endClosedSearch();return}
+ if(!approved||!locationAnchor||!mediaReady()){go('lobby');return}
  const requestId=++liveSerial;liveRequestId=requestId;connectionPhase='searching';render();
  liveSocket.timeout(5000).emit('queue:join',{
   source:locationSource,
@@ -1224,6 +1244,7 @@ function liveQueueJoin(){
    scheduleMatch(()=>{if(page==='queue'&&dialogContext!=='location')liveQueueJoin()},1500);return
   }
   if(response?.status==='banned'){showLiveBan(response);return}
+  if(response?.status==='schedule-closed'){acceptLiveSchedule(response.schedule);endClosedSearch();return}
   if(response?.status==='location-refresh'){
    connectionPhase='searching';render();
    detectIP(true).then(ok=>{
@@ -1260,6 +1281,14 @@ function attachLiveMatchmaking(s){
  if(!localMatchMode)return;
  if(liveSocket===s)return;
  liveSocket=s;
+ s.on('session:schedule',state=>{
+  if(!acceptLiveSchedule(state))return;
+  refreshEvent();
+ });
+ s.on('queue:schedule-closed',state=>{
+  acceptLiveSchedule(state);
+  if(page==='queue')endClosedSearch(state?.matchingOpen?'Your search expired. Press Start to search again.':undefined);
+ });
  s.on('connect',()=>{
   // Default live IP lookup occurs only after the anonymous session is authenticated.
   loadLocationCatalog();defaultIP();
@@ -1269,7 +1298,7 @@ function attachLiveMatchmaking(s){
  s.on('session:banned',showLiveBan);
  s.on('match:found',data=>{
   if(!data||typeof data.matchId!=='string'||typeof data.initiator!=='boolean'||data.requestId!==liveRequestId||page!=='queue')return;
-  if(dialogContext==='location'||!mediaReady()||!approved||!matchingAllowed()){leaveLiveQueue();return}
+  if(dialogContext==='location'||!mediaReady()||!approved){leaveLiveQueue();return}
   cancelMatchTimer();queueStartedAt=null;current={id:data.matchId,live:true};resultRecorded=false;
   chat=[];connectionPhase='connected';connectionNotice='';page='date';render();startLivePeer(data)
  });

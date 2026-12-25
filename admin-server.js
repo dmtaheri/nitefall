@@ -75,6 +75,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             const session=validSession(req);
             if(!session)return json(res,401,{error:'Administrator login required.'});
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
+            if(req.method==='GET'&&route==='/api/schedule')return json(res,200,await store.schedule());
             if(req.method==='GET'&&route==='/api/connections')return json(res,200,await store.connections());
             if(req.method==='GET'&&route==='/api/security')return json(res,200,await store.security());
             if(req.method==='GET'&&route==='/api/overview')return json(res,200,await store.overview());
@@ -85,7 +86,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
                 auth=null;res.setHeader('Set-Cookie',COOKIE+'=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0');
                 return json(res,200,{status:'signed-out'});
             }
-            const operations={'/api/ban':'ban','/api/lift':'lift','/api/review':'review'};
+            const operations={'/api/ban':'ban','/api/lift':'lift','/api/review':'review','/api/schedule':'setSchedule'};
             if(!Object.hasOwn(operations,route))return json(res,404,{error:'Not found.'});
             const data=await readBody(req);
             if(auth!==session||now()>=session.until||now()-session.last>=IDLE)return json(res,401,{error:'Administrator session expired.'});
