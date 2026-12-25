@@ -1,0 +1,100 @@
+NITEFALL | Local production deployment and rollback
+====================================================
+Cost: no paid deployment services. No frontend or dashboard changes.
+Production is still a local, private staging environment. The operator starts
+a foreground controller. It is not a 24/7 production watchdog or hosted service.
+
+What it does
+- Uses the existing production PostgreSQL cluster on 55432 and secrets directory.
+  Never starts/stops the development server or database.
+- Keeps the original detached Nitefall-Production checkout as the first release.
+  New releases are separate detached worktrees under:
+  %LOCALAPPDATA%\Nitefall-Production\Releases\<full commit SHA>
+  Each has its own locked npm dependency installation. Previous checkouts and
+  dependencies are retained, so rollback needs no npm downloads.
+- Fetches origin/main; requires an exact, successful GitHub Actions run on main
+  and checks the required regression, backup-retention, browser and PostgreSQL
+  steps. Requires GitHub CLI authenticated to dmtaheri/nitefall.
+- Refuses SQL/schema/migration changes. Code-only rollback is NOT database
+  restoration. Review application-level schema/data compatibility too.
+- Verifies three readiness samples: production public health, database online,
+  admin listener responding and both ports owned by the launched process.
+- Records last healthy release, previous healthy release, pending transition
+  and bounded release history outside Git.
+- Failed startup triggers one automatic rollback to the last healthy release.
+  If rollback also fails, stops; no infinite restart loop.
+- Ctrl+C stops the managed production Node process and its separate database.
+  Active production calls end. Development and ngrok are unchanged.
+  This is not zero-downtime deployment, and later crashes do not auto-rollback.
+
+INSTALL
+1. Import the ZIP into the DEVELOPMENT project, not the production checkout.
+2. Run from development:
+   node tests/production-release.cjs
+   node scripts/Run-NitefallRegression.cjs --transport
+   Expect 40/40 checks. This does not access production data.
+3. Install GitHub CLI if not already installed:
+   winget install --id GitHub.cli --source winget
+   Open a new PowerShell window. Run:
+   gh auth login --hostname github.com --web
+   gh auth status
+   Sign in using the same account as your private repository. No token in env files.
+4. Commit only these update files:
+   git add scripts/Production-Release.cjs scripts/production-release-core.cjs scripts/Run-NitefallRegression.cjs tests/production-release.cjs PRODUCTION-DEPLOYMENT-UPDATE.txt
+   git commit -m "Automate production deployment and rollback"
+   git push
+   Wait for all GitHub Actions checks on that exact commit.
+5. Stop the manually running production application with Ctrl+C in its own
+   window. Wait for production PostgreSQL to stop. Keep development running.
+   Always run controller commands from your original development folder:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+6. Register and start the existing release (currently ca39779):
+   node scripts/Production-Release.cjs start
+   It checks CI for the existing commit and verifies production health.
+   Keep this window open. In another window:
+   Invoke-RestMethod http://localhost:3100/api/health
+   Invoke-RestMethod http://localhost:3000/api/health
+   node scripts/Production-Release.cjs status
+   (Run status from development as well.)
+7. Press Ctrl+C in the controller window, wait for it to return to prompt.
+   Then run:
+   node scripts/Production-Release.cjs test-rollback main
+   This stages the new tested commit, starts it, deliberately treats its
+   readiness as failed, and starts the old release again. It does not modify
+   source files, erase data or alter database schema.
+   Expect ROLLBACK SUCCESS and the original active release in status.
+8. Press Ctrl+C, then run:
+   node scripts/Production-Release.cjs deploy main
+   Expect RELEASE HEALTHY with the new commit, active=new and previous=old.
+   Production still uses 3100/3101/55432.
+9. Optional manual rollback: Ctrl+C, then
+   node scripts/Production-Release.cjs rollback
+   This boots the previous healthy checkout; success swaps active and previous.
+   Use deploy main again to return to latest successful main when ready.
+
+Ongoing commands (always from development)
+  status                       Inspect persisted history; active is last known
+                               healthy, not proof it is currently online.
+  start                        Start last confirmed release
+  deploy main                  Fetch and deploy latest tested origin/main
+  deploy <40-character SHA>    Deploy a specific tested main commit
+  rollback                     Previous healthy release
+  test-rollback main           Deliberate readiness failure + automatic rollback
+  recover                      Only for interrupted journal/lock, after all
+                               production processes and DB have fully stopped.
+
+No production processes are killed by arbitrary PID. If a controller is
+interrupted or crashes, check status and the production ports. Close its
+own window if still running. If the production database remains running,
+after both application ports are free use the existing
+Stop-NitefallProductionDatabase.ps1 in the original production worktree.
+Do not stop the development watchdog. Once production ports 3100, 3101 and
+55432 are free and no controller process remains, recover may clear an
+abandoned lock/pending journal; then start boots the last confirmed release.
+If lock PID is reused or ambiguous, inspect rather than forcibly deleting.
+If an npm staging attempt fails, the original healthy release remains
+untouched. Do not delete a worktree blindly; inspect Git worktree list first.
+Retained release checkouts take disk space; automatic deletion is intentionally
+not included. Do not run git worktree prune or remove an active/previous
+release. No automated production backups included yet. Keep production
+local-only and arrange tested production backup/restore before live deployment.
