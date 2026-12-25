@@ -7,6 +7,8 @@ const rules=Object.freeze({
  next:{limit:60,window:60000,minGap:500,label:'Active chat exits / Next'},
  join:{limit:90,window:60000,global:1800,globalWindow:60000,label:'Matchmaking requests'},
  location:{limit:10,window:60000,label:'Search location or radius changes'},
+ ipLookup:{limit:3,window:60000,global:60,globalWindow:60000,label:'IP location requests'},
+ ipProvider:{global:4,globalWindow:1000,label:'External location lookups'},
  report:{limit:5,window:60000,global:150,globalWindow:60000,label:'Reports'},
  block:{limit:10,window:60000,global:300,globalWindow:60000,label:'Blocks'},
  signal:{limit:100,window:10000,global:12000,globalWindow:60000,label:'WebRTC signaling'},

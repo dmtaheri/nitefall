@@ -13,6 +13,7 @@ const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
 const { createRateLimits } = require('./rate-limits');
+const { createLocationService, cities } = require('./location-validation');
 
 const PORT = 3000;
 
@@ -41,6 +42,7 @@ const bans = createBanStore(pool);
 const app = express();
 const server = http.createServer(app);
 const limits=createRateLimits();
+const locations=createLocationService({limits});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
     allowRequest: (req, callback) => {
@@ -72,6 +74,8 @@ installSessions(app, io, pool, bans, limits);
 // Serve only public frontend files; credentials never reside in public.
 app.use(express.static(path.join(__dirname, 'public')));
 
+app.get('/api/location/cities', (req,res)=>res.json({cities}));
+
 app.get('/api/health', async (req, res) => {
     res.set('Cache-Control', 'no-store');
     const budget=limits.take('health');
@@ -100,7 +104,8 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
-    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits);
+    locations.attach(socket);
+    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations);
     analytics.observe(io.of('/').sockets);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
@@ -181,7 +186,7 @@ async function start() {
     poll.unref();
     analytics.observe(io.of('/').sockets);
     await analytics.flush();
-    const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep()},5000);
+    const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep();locations.sweep()},5000);
     sample.unref();
     server.on('close', () => {clearInterval(poll);clearInterval(sample);});
     let stopping=false;
@@ -204,6 +209,7 @@ async function start() {
         console.log('Session ban enforcement active');
         console.log('Backend analytics collection active');
         console.log('Backend rate limiting active');
+        console.log('Backend location validation active');
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });

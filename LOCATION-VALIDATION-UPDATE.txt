@@ -1,0 +1,91 @@
+NITEFALL — BACKEND LOCATION VALIDATION (PRIVATE TEST)
+
+Install after the admin analytics, auto-start and rate-limit updates.
+No new SQL tables, npm dependencies, secrets or public layout changes.
+
+1. Stop Node and ngrok. From the existing project folder:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+   Expand-Archive -Path "$HOME\Downloads\Nitefall-Location-Validation-Update.zip" -DestinationPath . -Force
+   node apply-location-validation-ui.cjs
+
+   This edits the existing app.js in place, preserving previous changes
+   and CSS (including the privacy disclosure). Stop if the script
+   reports code mismatch; it does not write partial changes.
+
+2. Run:
+   node tests/location-validation.cjs
+   node tests/location-validation-ui.cjs
+   node tests/rate-limits.cjs
+   node tests/auto-start.cjs
+   node tests/analytics.cjs
+   node tests/admin.cjs
+
+3. Start as usual with the existing secret file:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+
+   Expect Backend location validation active.
+   Restart your existing protected ngrok tunnel on port 3000 only.
+   Do NOT expose port 3001; manually open http://127.0.0.1:3001/.
+
+TEST LOCALLY
+- Refresh your computer's page and iPhone page. Wait for authenticated
+  socket connection and automatic IP estimate. The server calls IP.SB.
+  The computer at localhost uses the public egress IP of that computer;
+  the ngrok host uses the last X-Forwarded-For value from its proxy.
+  If the provider returns outside the supported area, is unreachable or
+  is rate limited, select a supported city manually or use GPS.
+- Location popup should work the same: search a city, select 5–50 miles
+  in 5-mile steps, choose GPS optionally, press Done.
+- Use same or nearby city on phone/computer with matching radii; Start.
+  Verify match, then test different cities and smaller radii (e.g.
+  Bethesda and Alexandria at 5 miles won't match).
+- Private admin Sessions now shows IP estimate / GPS (reported) /
+  Manual city for active searches or matches. No coordinates displayed.
+- Test validation using the browser console, only when not in a call:
+  socket.emit('queue:join',{source:'manual',city:'Bethesda, MD',lat:0,lon:0,radius:25,adultConfirmed:true,requestId:1},r=>console.log(r.status))
+  Expected invalid-location. Security records invalid input.
+  socket.emit('queue:join',{source:'gps',lat:40,lon:-80,radius:25,adultConfirmed:true,requestId:2},r=>console.log(r.status))
+  Expected invalid-location. The first requests do not start a chat.
+- Ensure normal Next/Stop, reports and admin bans work. Refresh
+  analytics and ensure city summaries and waiting time still update.
+- Automated tests mock provider responses, media, database/socket events,
+  and verify real loopback admin HTTP in existing tests. Actual Windows,
+  IP.SB and ngrok behavior must be tested on your devices.
+
+IMPLEMENTATION / LIMITATIONS
+- The existing analytics-cities.json list is now authoritative for
+  manual selection, and is served as a public catalog. We preserve the
+  existing list (including cities throughout DC, Maryland and Virginia
+  that were already supported), not a new political boundary polygon.
+  The standalone HTML simulator retains its own offline list.
+- Manual city mode contains a canonical city name, not coordinates;
+  server resolves the city center and rejects coordinate overrides.
+- GPS mode accepts finite numeric browser-reported coordinates, rounds
+  to 0.05 degree increments and checks within 12 miles of a listed city.
+  This is approximate coverage, not a legal state border or verified GPS.
+- IP mode never accepts a browser-supplied IP address or location;
+  uses IP.SB's result, maps to the canonical center of a supported
+  city in DC/MD/VA, and caches city data by authenticated anonymous
+  session in memory for 30 minutes. On expiry, frontend requests a
+  new estimate. No persistent raw IP storage or raw IP analytics.
+  The provider and tunnel still process the connection IP.
+- Only the configured ngrok host on the server's loopback listener
+  may use X-Forwarded-For, and only the last value. ngrok documents
+  appending its observed client IP. This assumes only trusted local
+  processes reach the listener directly. Reassess trust/headers when
+  migrating off this private development architecture. Do not bind
+  Node publicly, change tunnel provider or accept arbitrary headers.
+- IP.SB free personal-use API as documented at https://ip.sb/api/;
+  no paid key included. Up to 3 IP requests/min/session, 60/minute
+  globally, 4 external lookups/sec, max 4 concurrent provider calls.
+  IP lookup can fail; GPS/manual mode stays usable. Commercial terms
+  need review before launch. No automatic subscription or purchase.
+- Neither IP nor GPS verifies physical presence. A VPN, spoofed device
+  coordinates or an intentionally wrong manual city can still mislead
+  the application. Manual override is deliberately allowed.
+- Both users' search-radius checks remain enforced on backend.
+  Location source is shown only for an active chat/search, not a
+  historical record; no extra personal tracking, accounts or IP bans.
+- No changes to database schema. Existing data and admin password
+  remain intact. Public launch still requires safety and security review.

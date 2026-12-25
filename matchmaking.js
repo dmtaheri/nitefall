@@ -66,7 +66,7 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits) {
+function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations) {
     const sid=()=>sessionId(socket);
     function reject(respond,result){
         return respond({status:result.status,retryAfterMs:result.retryAfterMs});
@@ -108,7 +108,13 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits) 
         }
         const budget=limits?.join(sid());
         if(budget&&!budget.allowed)return reject(respond,budget);
-        if (!validLocation(data)) {invalid('join');return respond({ status: 'invalid-location' });}
+        const resolved=locations?locations.resolve(socket,data):null;
+        if(locations&&resolved.status!=='ready'){
+            if(resolved.status==='invalid-location')invalid('join');
+            return respond({status:resolved.status});
+        }
+        // Legacy unit-test/demo harness only; server.js always provides locations.
+        if(!locations&&!validLocation(data)){invalid('join');return respond({status:'invalid-location'});}
         if(activeElsewhere())return reject(respond,limits.deny('join','duplicate-session',sid(),3000));
 
         const active = partners.get(socket.id);
@@ -118,7 +124,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits) 
         if (existing && existing.requestId === data.requestId) {
             return respond({ status: 'waiting' });
         }
-        const user = {
+        const user = resolved?.user || {
             lat: Math.round(data.lat * 20) / 20,
             lon: Math.round(data.lon * 20) / 20,
             radius: data.radius,
@@ -127,6 +133,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits) 
         const locationBudget=limits?.location(sid(),user);
         if(locationBudget&&!locationBudget.allowed)return reject(respond,locationBudget);
         waiting.delete(socket.id);
+        if(locations)socket.data.locationSource=user.source;
         analytics?.searchStart(socket.id,user);
         for (const [id, other] of waiting) {
             if (!io.of('/').sockets.has(id)) {
@@ -337,6 +344,7 @@ registerMatchmaking.getStats = function(io) {
     return {
         connectedBrowsers: clients.size,
         sessionIds: [...new Set([...clients.values()].map(sessionId).filter(Boolean))],
+        locationSources:Object.fromEntries([...clients.values()].filter(s=>(waiting.has(s.id)||partners.has(s.id))&&['ip','gps','manual'].includes(s.data?.locationSource)).map(s=>[sessionId(s),s.data.locationSource])),
         waiting: [...waiting.keys()].filter(id => clients.has(id)).length,
         conversations: [...partners.entries()].filter(([id,match]) => clients.has(id) && clients.has(match.peer) && id < match.peer).length
     };

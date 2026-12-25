@@ -34,7 +34,7 @@ function createAdminStore(pool, stats, securitySnapshot){
             const online=new Set(live.sessionIds||[]);
             return {stats:{connectedBrowsers:live.connectedBrowsers,onlineSessions:online.size,waiting:live.waiting,conversations:live.conversations,
                     ...counts.rows[0],database:'online',timestamp:new Date().toISOString()},
-                reports:reports.rows,sessions:sessions.rows.map(s=>({...s,online:online.has(s.id)})),bans:bans.rows,actions:actions.rows};
+                reports:reports.rows,sessions:sessions.rows.map(s=>({...s,online:online.has(s.id),locationSource:live.locationSources?.[s.id]||null})),bans:bans.rows,actions:actions.rows};
         },
         async ban(data){
             if(!uuid(data?.sessionId)||!reasons.has(data.reason)||!durations.has(data.duration))throw problem(400,'Choose a valid session, reason and duration.');

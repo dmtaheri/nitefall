@@ -65,10 +65,10 @@ function render(){
   const filter=$('report-filter').value;table('report-table',['Report ID','Reason','Status','Reporter session','Reported session','Received','Actions'],reportRows(data.reports.filter(r=>filter==='all'||r.status===filter),true));
  }else if(activeTab==='sessions'){
   const filter=$('session-search').value.trim().toLowerCase();
-  table('session-table',['Session ID','State','Last seen','Expires','Actions'],data.sessions.filter(r=>r.id.toLowerCase().includes(filter)).map(r=>{
+  table('session-table',['Session ID','State','Location source','Last seen','Expires','Actions'],data.sessions.filter(r=>r.id.toLowerCase().includes(filter)).map(r=>{
    const ban=data.bans.find(b=>b.session_id===r.id&&b.active);
    const valid=!r.revoked_at&&Date.parse(r.expires_at)>Date.now();
-   return [idCell(r.id),r.online?pill('Online','good'):pill(valid?'Offline':'Expired'),dt(r.last_seen_at),dt(r.expires_at),controls(ban?button('Lift ban',()=>lift(ban)):valid?button('Ban',()=>openBan(r.id)):null)];
+   return [idCell(r.id),r.online?pill('Online','good'):pill(valid?'Offline':'Expired'),({ip:'IP estimate',gps:'GPS (reported)',manual:'Manual city'})[r.locationSource]||'—',dt(r.last_seen_at),dt(r.expires_at),controls(ban?button('Lift ban',()=>lift(ban)):valid?button('Ban',()=>openBan(r.id)):null)];
   }));
  }else if(activeTab==='bans'){
   table('ban-table',['Session ID','Reason','Status','Issued','Expires','Actions'],data.bans.map(r=>[idCell(r.session_id),label(r.reason),banStatus(r),dt(r.created_at),r.expires_at?dt(r.expires_at):'Indefinite',controls(r.active?button('Lift ban',()=>lift(r)):null)]));
