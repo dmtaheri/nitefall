@@ -64,7 +64,7 @@ function createSessionStore(pool) {
     };
 }
 
-function installSessions(app, io, pool, bans) {
+function installSessions(app, io, pool, bans, limits) {
     const store = createSessionStore(pool);
     // Modest global issuance limit for the closed test; not a public abuse control.
     let issuanceWindow = 0, issued = 0;
@@ -72,8 +72,20 @@ function installSessions(app, io, pool, bans) {
     app.post('/api/session', async (req, res) => {
         res.set('Cache-Control', 'no-store');
         const ctx = requestContext(req);
+        const budget=limits?.take('sessionRequest');
+        if(budget&&!budget.allowed){
+            res.set('Retry-After',String(Math.ceil(budget.retryAfterMs/1000)));
+            return res.status(429).json({error:'try-again-later',retryAfterMs:budget.retryAfterMs});
+        }
+        // Session bootstrap has no request body. Reject before any database work.
+        if(req.headers['transfer-encoding']||Number(req.headers['content-length']||0)>0){
+            limits?.record('sessionRequest','oversized');
+            res.set('Connection','close');
+            return res.status(413).json({error:'body-not-accepted'});
+        }
         // Strict same-origin POST; never mint sessions via a cross-site request.
         if (!ctx || req.headers.origin !== ctx.origin) {
+            limits?.record('sessionRequest','origin-rejected');
             return res.status(403).json({ error: 'origin-not-allowed' });
         }
         try {
@@ -89,8 +101,16 @@ function installSessions(app, io, pool, bans) {
                 issuanceWindow = now;
                 issued = 0;
             }
-            if (issued >= 30) return res.status(429).json({ error: 'try-again-later' });
-            issued++;
+            if(limits){
+                const budget=limits.take('sessionCreate');
+                if(!budget.allowed){
+                    res.set('Retry-After',String(Math.ceil(budget.retryAfterMs/1000)));
+                    return res.status(429).json({error:'try-again-later',retryAfterMs:budget.retryAfterMs});
+                }
+            }else{
+                if (issued >= 30) return res.status(429).json({ error: 'try-again-later' });
+                issued++;
+            }
             const fresh = await store.create();
             const maxAge = Math.min(SESSION_MS, Math.max(0, new Date(fresh.expires_at).getTime() - Date.now()));
             res.cookie(ctx.cookie, fresh.token, {
@@ -107,7 +127,11 @@ function installSessions(app, io, pool, bans) {
     // Runs before the existing connection handler: no unauthenticated matching.
     io.use(async (socket, next) => {
         const req = socket.request;
-        if (!allowedSocketRequest(req)) return next(new Error('ORIGIN_NOT_ALLOWED'));
+        if (!allowedSocketRequest(req)) {limits?.record('auth','origin-rejected');return next(new Error('ORIGIN_NOT_ALLOWED'));}
+        const budget=limits?.take('auth');
+        if(budget&&!budget.allowed){
+            const error=new Error('SESSION_RATE_LIMITED');error.data={retryAfterMs:budget.retryAfterMs};return next(error);
+        }
         const ctx = requestContext(req);
         try {
             const session = await store.resume(tokenFromCookie(req.headers.cookie, ctx.cookie));

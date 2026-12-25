@@ -66,7 +66,18 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
+function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits) {
+    const sid=()=>sessionId(socket);
+    function reject(respond,result){
+        return respond({status:result.status,retryAfterMs:result.retryAfterMs});
+    }
+    function invalid(action,reason='invalid-input'){limits?.record(action,reason,sid())}
+    function activeElsewhere(){
+        if(!limits||!sid())return false;
+        for(const id of waiting.keys())if(id!==socket.id&&sessionId(io.of('/').sockets.get(id))===sid())return true;
+        for(const id of partners.keys())if(id!==socket.id&&sessionId(io.of('/').sockets.get(id))===sid())return true;
+        return false;
+    }
     function leave(data) {
         const reason = data?.reason;
         analytics?.searchEnd(socket.id,false);
@@ -95,7 +106,10 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
             socket.disconnect(true);
             return;
         }
-        if (!validLocation(data)) return respond({ status: 'invalid-location' });
+        const budget=limits?.join(sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
+        if (!validLocation(data)) {invalid('join');return respond({ status: 'invalid-location' });}
+        if(activeElsewhere())return reject(respond,limits.deny('join','duplicate-session',sid(),3000));
 
         const active = partners.get(socket.id);
         if (active) return respond({ status: 'already-matched' });
@@ -104,14 +118,15 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
         if (existing && existing.requestId === data.requestId) {
             return respond({ status: 'waiting' });
         }
-        waiting.delete(socket.id);
-
         const user = {
             lat: Math.round(data.lat * 20) / 20,
             lon: Math.round(data.lon * 20) / 20,
             radius: data.radius,
             requestId: data.requestId
         };
+        const locationBudget=limits?.location(sid(),user);
+        if(locationBudget&&!locationBudget.allowed)return reject(respond,locationBudget);
+        waiting.delete(socket.id);
         analytics?.searchStart(socket.id,user);
         for (const [id, other] of waiting) {
             if (!io.of('/').sockets.has(id)) {
@@ -154,6 +169,8 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
     let lastMessageAt = -Infinity;
     socket.on('chat:send', (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        const budget=limits?.take('chat',sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
         const match = partners.get(socket.id);
         const peer = match && partners.get(match.peer);
         if (!match || !peer || peer.peer !== socket.id ||
@@ -163,9 +180,9 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
             return respond({ status: 'not-matched' });
         }
         if (typeof data.text !== 'string' || data.text.length > 300 ||
-            !data.text.trim()) return respond({ status: 'invalid-message' });
+            !data.text.trim()) {invalid('chat',typeof data.text==='string'&&data.text.length>300?'oversized':'invalid-input');return respond({ status: 'invalid-message' });}
         const now = Date.now();
-        if (now - lastMessageAt < 250) {
+        if (!limits && now - lastMessageAt < 250) {
             return respond({ status: 'rate-limited' });
         }
         lastMessageAt = now;
@@ -178,6 +195,8 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
     let signalWindow = 0, signalCount = 0;
     socket.on('rtc:signal', (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        const budget=limits?.take('signal',sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
         const match = partners.get(socket.id);
         const peer = match && partners.get(match.peer);
         if (!match || !peer || peer.peer !== socket.id ||
@@ -185,7 +204,13 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
             !io.of('/').sockets.has(match.peer)) return respond({ status: 'not-matched' });
         const now = Date.now();
         if (now - signalWindow >= 10000) { signalWindow = now; signalCount = 0; }
-        if (++signalCount > 100) return respond({ status: 'rate-limited' });
+        if (!limits && ++signalCount > 100) return respond({ status: 'rate-limited' });
+        function badSignal(){
+            const large=typeof data?.description?.sdp==='string'&&data.description.sdp.length>65536||
+                typeof data?.candidate?.candidate==='string'&&data.candidate.candidate.length>4096;
+            invalid('signal',large?'oversized':'invalid-input');
+            return respond({status:'invalid-signal'});
+        }
         let outgoing;
         if (data.description && !data.candidate &&
             ['offer','answer'].includes(data.description.type) &&
@@ -197,11 +222,11 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
             data.candidate.candidate.length <= 4096) {
             const c = data.candidate;
             if (c.sdpMid != null && (typeof c.sdpMid !== 'string' || c.sdpMid.length > 128))
-                return respond({ status: 'invalid-signal' });
+                return badSignal();
             if (c.sdpMLineIndex != null && (!Number.isInteger(c.sdpMLineIndex) || c.sdpMLineIndex < 0 || c.sdpMLineIndex > 64))
-                return respond({ status: 'invalid-signal' });
+                return badSignal();
             outgoing = { candidate: { candidate: c.candidate, sdpMid: c.sdpMid ?? null, sdpMLineIndex: c.sdpMLineIndex ?? null } };
-        } else return respond({ status: 'invalid-signal' });
+        } else return badSignal();
         io.to(match.peer).emit('rtc:signal', { matchId: match.matchId, ...outgoing });
         respond({ status: 'relayed' });
     });
@@ -218,7 +243,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
         if (target.pending) return { status: 'pending' };
         const now = Date.now();
         if (now - safetyWindow >= 60000) { safetyWindow = now; safetyCount = 0; }
-        if (safetyCount >= 6) return { status: 'rate-limited' };
+        if (!limits && safetyCount >= 6) return { status: 'rate-limited' };
         safetyCount++;
         return { target };
     }
@@ -228,7 +253,11 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
             socket.emit('match:ended', { matchId, reason: 'report' });
         }
     }
-    async function persistBlock(target) {
+    async function persistBlock(target,checked=false) {
+        if(!checked){
+            const budget=limits?.take('block',sid());
+            if(budget&&!budget.allowed)return 'rate-limited';
+        }
         if (!blocks) return 'unavailable';
         try {
             await blocks.block(target.reporter, target.reported);
@@ -241,22 +270,26 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
     }
     socket.on('block:submit', async (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        const budget=limits?.take('block',sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
         const result = safetyTarget(data);
-        if (!result.target) return respond({ status: result.status });
+        if (!result.target) {if(result.status==='invalid-report')invalid('block');return respond({ status: result.status });}
         const target = result.target;
         target.pending = true;
         try {
             endTargetMatch(data.matchId);
-            return respond({ status: await persistBlock(target) });
+            return respond({ status: await persistBlock(target,true) });
         } finally { target.pending = false; }
     });
     socket.on('report:submit', async (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        const budget=limits?.take('report',sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
         if (!data || typeof data.reason !== 'string' || !REPORT_REASONS.has(data.reason) ||
             (data.block !== undefined && typeof data.block !== 'boolean'))
-            return respond({ status: 'invalid-report' });
+            {invalid('report');return respond({ status: 'invalid-report' });}
         const result = safetyTarget(data);
-        if (!result.target) return respond({ status: result.status });
+        if (!result.target) {if(result.status==='invalid-report')invalid('report');return respond({ status: result.status });}
         const target = result.target;
         if (!pool) return respond({ status: 'unavailable' });
         target.pending = true;
@@ -281,8 +314,14 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
         } finally { target.pending = false; }
     });
 
-    socket.on('queue:leave', leave);
+    socket.on('queue:leave', data=>{
+        // Report/Stop/Next can always end sharing immediately. Count active
+        // exits (including forged reason labels), not repeated idle leaves.
+        if(partners.has(socket.id))limits?.exit(sid());
+        leave(data);
+    });
     socket.on('disconnect', () => {
+        if(partners.has(socket.id))limits?.exit(sid());
         leave();
         reportTargets.delete(socket.id);
         lastPartner.delete(socket.id);

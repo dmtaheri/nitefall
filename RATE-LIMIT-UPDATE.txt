@@ -1,0 +1,111 @@
+NITEFALL — SERVER RATE LIMITS + PRIVATE SECURITY TAB
+
+Prerequisite: previous admin analytics and auto-start update installed.
+No SQL migration, npm packages, credentials or public layout changes.
+
+INSTALL
+1. Stop Node using Ctrl+C and stop the ngrok tunnel.
+2. In PowerShell:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+   Expand-Archive -Path "$HOME\Downloads\Nitefall-Rate-Limit-Update.zip" -DestinationPath . -Force
+   node apply-rate-limit-ui.cjs
+
+   The script edits only the existing public app and socket bootstrap
+   source in place (cooldown feedback, retry, hidden privacy disclosure).
+   It preserves age auto-start, CSS and other local fixes. If it reports
+   unexpected code, stop; no frontend files were changed by that run.
+
+3. Tests:
+   node tests/rate-limits.cjs
+   node tests/rate-limit-ui.cjs
+   node tests/admin.cjs
+   node tests/analytics.cjs
+   node tests/rematch.cjs
+   node tests/bans.cjs
+   node tests/blocking.cjs
+   node tests/reporting.cjs
+   node tests/sessions.cjs
+   node tests/auto-start.cjs
+
+4. Restart:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+   Expect Backend rate limiting active.
+   Type http://127.0.0.1:3001/ manually and sign in as before.
+   Security appears in the sidebar. Never expose port 3001.
+
+TEST LOCALLY
+- With Node active, open http://localhost:3000 on your own computer.
+  Wait until socket.connected is true in the browser console.
+  Without joining a chat, run the following small local test (5 events):
+  for (let i=0;i<5;i++) socket.emit('chat:send',{matchId:'security-test',text:'test'},r=>console.log(r.status))
+  Expect four not-matched responses, then rate-limited. No message
+  reaches another user because the test match is not real. If previous
+  text requests consume the quota, wait one second and try again.
+  Refresh Security: one or more Text messages rate-limit rejections.
+- In the same local tab while idle, submit a single invalid queue request:
+  socket.emit('queue:join',{},r=>console.log(r.status))
+  Expect invalid-location and a rejection in Security.
+- Open the site in two tabs at the same origin/profile and Start in
+  both. Only one can search/chat at a time. Stop the first tab and
+  confirm the second can Start. The tabs must share the same cookie.
+- Repeat normal phone/computer matchmaking with the protected ngrok
+  tunnel on port 3000; test Next, Stop, reports and blocks as before.
+  Confirm analytics still persists and admin ban/unban works.
+- To check transport behavior and cooldowns, run the two new automated
+  suites. They use controlled clocks, mock socket/media/DB objects,
+  and real loopback admin HTTP, not a live production stress test.
+- No need to intentionally flood the server or skip 60 real users.
+- Review git status and staged diff before committing.
+
+SESSION QUOTAS
+- Chat: 4 messages in a rolling second, across tabs.
+- Next: 60 active chat exits in a rolling minute, at least 500 ms
+  apart. All active exits via queue leave/disconnect count, regardless
+  of client reason labels, so changing Next to Stop isn't an easy
+  bypass. Exceeding this never prevents exiting: it delays the next
+  search. Report/block handling can end a match safely regardless.
+- Join: 90 requests in a rolling minute. Duplicates count toward the
+  quota but not as new searches in analytics.
+- Location/radius: 10 effective rounded anchor/radius changes in a
+  rolling minute, checked at accepted queue joins, not cosmetic edits
+  to the local location popup. First anchor is free.
+- Reports: 5 requests/minute; blocks: 10 requests/minute, independent.
+  A report-plus-block can still be saved when block quota is exceeded.
+- Signaling: 100 requests/10 seconds, keeps the original SDP/candidate
+  validation. Existing max-length text validation also remains.
+- Only one active search or match per anonymous session across tabs.
+  Separate browser profiles, origins and cookie resets can create
+  separate identities. No IP, phone or fingerprint tracking.
+
+SHARED CEILINGS (PRIVATE BETA DEFAULTS, NOT A SCALE PLAN)
+- New anonymous sessions: 30/minute. Bootstrap and socket auth:
+  300/minute each. Transport handshakes: 300/minute. Target ceiling:
+  200 concurrent Engine.IO transport connections.
+- Express HTTP requests: 3000/minute (separate from Engine.IO polling).
+  Health: 120/minute.
+- Joins 1800/min, chat 2400/min, signaling 12000/min, reports 150/min,
+  blocks 300/min, across all sessions. A noisy session cannot consume
+  these accepted-work budgets by exceeding its own quota.
+- 128 KiB maximum Socket.IO packet; session bootstrap accepts no body.
+  Protocol-level rejects not always visible to application counters.
+- Shared limits can affect innocent users if aggregate demand is high.
+  Adjust during controlled testing; limits do not address every layer
+  of resource exhaustion, including static/transport flood attempts.
+
+SECURITY TAB
+- Real observed rejections, rate-limit violations, known distinct
+  affected sessions, oversized inputs, invalid/origin rejects,
+  category counts, latest 100 events, configured limits.
+- Last 60 minute buckets in memory, not historical database logs.
+  Counts/cooldowns reset on Node restart. No automatic bans.
+- No raw request data, IP, user agent, cookies, chat, GPS or media
+  in the security counters. Known pseudonymous IDs are visible only
+  to the local administrator. Limiter briefly remembers current
+  rounded search anchor/radius for change detection; not logged.
+- An invalid or rejected request does not prove malicious behavior.
+  No exact oversized-transport count guarantee; lower-layer rejects
+  can occur before any observable app event.
+- Single-process private beta only. Production needs distributed
+  limits and edge abuse/DDoS protection, monitoring, security review,
+  and age/safety improvements. Rate limiting is not ban enforcement.

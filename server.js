@@ -12,6 +12,7 @@ const { createBanStore, enforceBans } = require('./bans');
 const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
+const { createRateLimits } = require('./rate-limits');
 
 const PORT = 3000;
 
@@ -39,17 +40,45 @@ const blocks = createBlockStore(pool);
 const bans = createBanStore(pool);
 const app = express();
 const server = http.createServer(app);
+const limits=createRateLimits();
 const io = new Server(server, {
-    allowRequest: (req, callback) => callback(null, allowedSocketRequest(req))
+    maxHttpBufferSize:131072,
+    allowRequest: (req, callback) => {
+        if(!allowedSocketRequest(req)){limits.record('handshake','origin-rejected');return callback(null,false)}
+        const budget=limits.take('handshake');
+        if(!budget.allowed)return callback(null,false);
+        if(io.engine.clientsCount>=200){limits.record('handshake','capacity');return callback(null,false)}
+        return callback(null,true);
+    }
+});
+// Transport errors can be opaque across polling/WebSocket. Count only a
+// confirmed oversized WebSocket error, never guess from generic disconnects.
+io.engine.on('connection',conn=>{
+    conn.on('error',err=>{
+        if(err?.code==='WS_ERR_UNSUPPORTED_MESSAGE_LENGTH')limits.record('socket','oversized');
+    });
 });
 
-installSessions(app, io, pool, bans);
+// Bound Express traffic independently of Engine.IO polling/WebSocket traffic.
+app.use((req,res,next)=>{
+    const budget=limits.take('http');
+    if(budget.allowed)return next();
+    res.set('Cache-Control','no-store');
+    res.set('Retry-After',String(Math.ceil(budget.retryAfterMs/1000)));
+    return res.status(429).json({error:'try-again-later',retryAfterMs:budget.retryAfterMs});
+});
+installSessions(app, io, pool, bans, limits);
 
 // Serve only public frontend files; credentials never reside in public.
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/health', async (req, res) => {
     res.set('Cache-Control', 'no-store');
+    const budget=limits.take('health');
+    if(!budget.allowed){
+        res.set('Retry-After',String(Math.ceil(budget.retryAfterMs/1000)));
+        return res.status(429).json({error:'try-again-later'});
+    }
     let online = true;
     try { await pool.query('SELECT 1'); online = bans.isReady(); }
     catch { online = false; }
@@ -71,7 +100,7 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
-    registerMatchmaking(io, socket, pool, blocks, bans, analytics);
+    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits);
     analytics.observe(io.of('/').sockets);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
@@ -102,7 +131,7 @@ async function startPrivateAdmin() {
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io));
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot());
         const privateServer=createAdminServer({password,store});
         privateServer.on('error',err=>{
             console.error('Private admin listener unavailable:',err.code||'listener-error');
@@ -152,7 +181,7 @@ async function start() {
     poll.unref();
     analytics.observe(io.of('/').sockets);
     await analytics.flush();
-    const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush()},5000);
+    const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep()},5000);
     sample.unref();
     server.on('close', () => {clearInterval(poll);clearInterval(sample);});
     let stopping=false;
@@ -174,6 +203,7 @@ async function start() {
         console.log('Persistent blocks loaded');
         console.log('Session ban enforcement active');
         console.log('Backend analytics collection active');
+        console.log('Backend rate limiting active');
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });

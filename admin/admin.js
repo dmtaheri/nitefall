@@ -4,6 +4,7 @@ let csrf=null, data=null, activeTab='overview', busy=false, refreshBusy=false, g
 const tabs={
  overview:['Overview','Live moderation and service activity'],
  analytics:['Analytics','Usage, matchmaking and growth'],
+ security:['Security','Request limits and recent rejected activity'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
  bans:['Bans','Manage temporary and indefinite session restrictions'],
@@ -40,6 +41,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  for(const b of document.querySelectorAll('.sidebar [data-tab]'))b.classList.toggle('selected',b.dataset.tab===tab);
  if(data)render();
  if(tab==='analytics')loadAnalytics();
+ if(tab==='security')loadSecurity();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -74,7 +76,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -126,6 +128,31 @@ async function loadAnalytics(){
  catch(e){if(ticket===analyticsTicket&&session===generation)$('analytics-status').textContent='Analytics unavailable. Data may be stale. '+e.message}
 }
 $('analytics-range').addEventListener('change',()=>{$('analytics-status').textContent='Loading selected date range…';loadAnalytics()});
+let securityTicket=0;
+function renderSecurity(result){
+ const root=$('security-metrics');root.replaceChildren();
+ const cards=[
+ ['Rejected requests',fmt(result.rejected),'Observed rejected actions'],
+ ['Rate-limit violations',fmt(result.limited),'Session and shared limits'],
+ ['Rate-limited sessions',fmt(result.limitedSessions)+(result.limitedSessionsCapped?'+':''),'Distinct known anonymous sessions'],
+ ['Oversized inputs',fmt(result.oversized),'Observed application or transport rejections'],
+ ['Invalid requests',fmt(result.invalid),'Invalid input or origin'],
+ ['Other rejections',fmt(result.rejected-result.limited-result.oversized-result.invalid),'Capacity or duplicate searches']
+ ];
+ for(const [name,value,note] of cards){const a=element('article');a.append(element('span',name),element('strong',value),element('small',note));root.append(a)}
+ const names=Object.fromEntries(result.rules.map(r=>[r.action,r.label]));
+ table('security-actions',['Action','Rejections'],Object.entries(result.byAction).sort((a,b)=>b[1]-a[1]).map(([action,count])=>[names[action]||label(action),fmt(count)]));
+ table('security-recent',['Time','Action','Reason','Session'],result.recent.map(r=>[dt(r.timestamp),names[r.action]||label(r.action),pill(label(r.reason),r.reason==='oversized'?'bad':'warn'),idCell(r.sessionId||'Not authenticated')]));
+ const duration=ms=>ms/1000+'s';
+ table('security-rules',['Action','Per anonymous session','Server-wide'],result.rules.map(r=>[r.label,r.limit?r.limit+' / '+duration(r.window)+(r.minGap?' · '+r.minGap+' ms gap':''):'—',r.global?r.global+' / '+duration(r.globalWindow):'—']));
+ $('security-status').textContent='Protection active · Recent 60 minute buckets · Server started '+dt(result.startedAt)+' · Updated '+new Date(result.timestamp).toLocaleTimeString();
+}
+async function loadSecurity(){
+ if(!csrf||activeTab!=='security')return;
+ const ticket=++securityTicket,session=generation;
+ try{const result=await api('security');if(ticket===securityTicket&&session===generation&&activeTab==='security')renderSecurity(result)}
+ catch(e){if(ticket===securityTicket&&session===generation)$('security-status').textContent='Security data unavailable. '+e.message}
+}
 $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();const submit=e.currentTarget.querySelector('button');submit.disabled=true;$('login-error').textContent='';
  try{const result=await api('login',{password:$('password').value});$('password').value='';showDashboard(result.csrf)}

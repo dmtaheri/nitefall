@@ -29,6 +29,7 @@
       <nav aria-label="Dashboard sections">
         <button data-tab="overview" class="selected">Overview</button>
         <button data-tab="analytics">Analytics</button>
+        <button data-tab="security">Security</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
         <button data-tab="sessions">Sessions</button>
         <button data-tab="bans">Bans</button>
@@ -65,6 +66,13 @@
           <section class="panel"><div class="panel-head"><h2>Device breakdown</h2></div><p class="panel-note">One device category per session per day; browser-reported.</p><div id="analytics-devices" class="table-wrap"></div></section>
         </div>
         <section class="panel"><div class="panel-head"><h2>Daily activity</h2></div><div id="analytics-daily" class="table-wrap"></div><p class="panel-note analytics-footnote">Matches count server-created pairs, not verified video connections. Friday returns count sessions also seen the previous Friday, across the whole day; seven-day session expiration limits this metric. Reports and dashboard bans include existing records; they are not verified violations. Rates per 100 matches use recorded dates, not match-linked cohorts; they can exceed 100 and may include earlier reports or bans on the first recorded day. Private test traffic is included.</p></section>
+      </section>
+      <section id="security" class="view" hidden>
+        <p id="security-status" class="panel-note" role="status">Loading security activity…</p>
+        <div id="security-metrics" class="metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Rejections by action</h2></div><div id="security-actions" class="table-wrap"></div></section>
+        <section class="panel"><div class="panel-head"><h2>Recent security activity</h2></div><p class="panel-note">Latest 100 observed rejections. A limit or validation error is not proof of malicious intent. No IPs, fingerprints, chat content or raw payloads.</p><div id="security-recent" class="table-wrap"></div></section>
+        <section class="panel"><div class="panel-head"><h2>Active limits</h2></div><p class="panel-note">Rolling per-session and shared server limits. Leaving a call is always allowed; excessive active exits pause the next search. One active search or match per anonymous session.</p><div id="security-rules" class="table-wrap"></div><p class="panel-note security-footnote">128 KiB maximum Socket.IO packet; 200 transport connections maximum. Lower-layer rejected packets may not be observable here. Counts and cooldowns reset on server restart; nothing is automatically banned.</p></section>
       </section>
       <section id="reports" class="view" hidden>
         <div class="panel"><div class="panel-head"><h2>Reports</h2><select id="report-filter" aria-label="Filter reports"><option value="all">All statuses</option><option value="pending">Pending</option><option value="actioned">Actioned</option><option value="dismissed">Dismissed</option></select></div><p class="panel-note">Latest 100, pending first. Reports are allegations; review before banning. No chat recording or transcript is available.</p><div id="report-table" class="table-wrap"></div></div>
