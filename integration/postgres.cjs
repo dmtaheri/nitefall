@@ -13,6 +13,7 @@ const { createAnalytics, dayKey } = require('../analytics');
 const { readAnalytics } = require('../analytics-read');
 const { createDatabaseCleanup } = require('../database-cleanup');
 const register = require('../matchmaking');
+const {profileFor,assertDatabaseIdentity}=require('../runtime-config');
 
 const PORT = Number(process.env.NITEFALL_CI_DATABASE_PORT);
 const PASSWORD = 'nitefall-ci-disposable-only';
@@ -42,7 +43,7 @@ async function phase(name,fn){
 }
 function summary(){
     const passed=results.filter(r=>r.pass).length;
-    const lines=['## Nitefall PostgreSQL integration tests','',passed+'/7 checks passed ('+results.length+' executed)','',
+    const lines=['## Nitefall PostgreSQL integration tests','',passed+'/8 checks passed ('+results.length+' executed)','',
         '| Check | Result | Duration |','| --- | --- | --- |',
         ...results.map(r=>'| '+r.name+' | '+(r.pass?'PASS':'FAIL')+' | '+r.seconds+' s |'),
         '', 'Disposable PostgreSQL service, real application roles and synthetic data only.', ''];
@@ -100,6 +101,29 @@ async function main(){
         }
         store=createSessionStore(app);blocks=createBlockStore(app);await blocks.load();bans=createBanStore(app);await bans.refresh();
         admin=createAdminStore(mod,()=>({connectedBrowsers:0,waiting:0,conversations:0,sessionIds:[]}));
+    });
+    await phase('Environment identity and application role isolation',async()=>{
+        const dev=profileFor({NITEFALL_ENV:'development'});
+        const prod=profileFor({NITEFALL_ENV:'production'});
+        assert.equal((await one(root,'SELECT inet_server_port() AS port')).port,5432,'CI service must listen on internal port 5432');
+        await assert.rejects(assertDatabaseIdentity(app,dev),/identity mismatch/);
+        await file(root,'environment-development-setup.sql');
+        await file(root,'environment-development-setup.sql');
+        await assertDatabaseIdentity(app,dev);
+        await assertDatabaseIdentity(mod,dev,'nitefall_moderator');
+        await assert.rejects(assertDatabaseIdentity(app,prod),/identity mismatch/);
+        await rejects(app,"UPDATE nitefall.environment_identity SET environment='production'",undefined,'42501');
+        await rejects(mod,"UPDATE nitefall.environment_identity SET environment='production'",undefined,'42501');
+        await assert.rejects(()=>backup.query("UPDATE nitefall.environment_identity SET environment='production'"),e=>['25006','42501'].includes(e.code));
+        assert.equal((await one(backup,'SELECT environment FROM nitefall.environment_identity')).environment,'development');
+        // The production marker script must refuse the development service;
+        // roll back its failed explicit transaction using the same client.
+        const client=await root.connect();
+        try{
+            await assert.rejects(file(client,'environment-production-setup.sql'),/Wrong Nitefall database/);
+            await client.query('ROLLBACK');
+            assert.equal((await one(client,'SELECT environment FROM nitefall.environment_identity')).environment,'development');
+        }finally{client.release()}
     });
     await phase('Session hashes, resumption, expiry and revocation',async()=>{
         a=await store.create();b=await store.create();c=await store.create();

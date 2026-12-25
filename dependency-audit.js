@@ -5,7 +5,7 @@ const path=require('node:path');
 const os=require('node:os');
 const {createHash}=require('node:crypto');
 const {execFile}=require('node:child_process');
-const root=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share'),'Nitefall','DependencyAudit');
+const root=require('./runtime-config').runtimeDirectory('DependencyAudit');
 const severities=['info','low','moderate','high','critical'];
 const maxRows=100,maxFile=262144,staleMs=36*3600000,timeoutMs=120000;
 const errors=new Set(['missing-lockfile','npm-unavailable','npm-timeout','npm-failed','invalid-report','lockfile-changed','scan-failed']);

@@ -4,6 +4,7 @@ const {randomUUID,randomBytes}=require('node:crypto');
 const {fork}=require('node:child_process');
 const {performance}=require('node:perf_hooks');
 const {root,sizes,behaviorProfiles,readResults,writeResults,blankStage,p95}=require('../load-test-results');
+const {readRuntimeConfig,assertDatabaseIdentity}=require('../runtime-config');
 const {TestClient}=require('./load-test-client.cjs');
 const {runBehavior}=require('./load-test-behavior.cjs');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -113,8 +114,10 @@ async function dbProbe(){
  if(process.env.PGHOST!=='127.0.0.1'||process.env.PGDATABASE!=='nitefall'||process.env.PGUSER!=='nitefall_app'||!process.env.PGPASSWORD)return {dbSamples:0,dbFailures:10,dbP95Ms:null};
  let pool;const times=[];let dbFailures=0;
  try{
-  const {Pool}=require('pg');pool=new Pool({max:5,connectionTimeoutMillis:3000,statement_timeout:3000,query_timeout:4000});
+  const config=readRuntimeConfig();if(config.name!=='development')throw Error('Development-only database probe');
+  const {Pool}=require('pg');pool=new Pool({...config.db,max:5,connectionTimeoutMillis:3000,statement_timeout:3000,query_timeout:4000});
   pool.on('error',()=>{});
+  await assertDatabaseIdentity(pool,config);
   await Promise.all(Array.from({length:10},async()=>{const t=performance.now();try{await pool.query('SELECT 1');times.push(performance.now()-t)}catch{dbFailures++}}));
  }catch{dbFailures=10}finally{if(pool)await pool.end().catch(()=>{})}
  return {dbSamples:times.length,dbFailures,dbP95Ms:p95(times)};
@@ -129,7 +132,7 @@ async function runStage(users,profile,db,minutes=15,onProgress=()=>{}){
   child=fork(path.join(__dirname,'load-test-server.cjs'),[],{env:{...env,NITEFALL_TEST_KEY:key,NITEFALL_TEST_PROFILE:profile},execArgv:[],stdio:['ignore','ignore','ignore','ipc'],windowsHide:true});
   activeChild=child;
   const {port}=await waitMessage(child,'ready',10000);
-  if(!Number.isInteger(port)||port<1024||[3000,3001].includes(port))throw Error('startup');
+  if(!Number.isInteger(port)||port<1024||[3000,3001,3100,3101,5432,55432].includes(port))throw Error('startup');
   const options={users,profile,makeClient:(id,onEvent)=>new TestClient({port,key,id,onEvent}),stop:()=>cancelled,durationMs:minutes*60000,onProgress,
    drop:async peers=>{const reply=waitMessage(child,'dropped',5000);child.send({type:'drop',ids:peers.map(c=>c.id)});return (await reply).count}};
   s=await (behaviorProfiles.includes(profile)?runBehavior(options):runWorkload(options));

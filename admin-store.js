@@ -10,7 +10,7 @@ const statuses = new Set(['pending','dismissed','actioned']);
 const active = 'lifted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())';
 function problem(status,message){return Object.assign(new Error(message),{status});}
 
-function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, schedule, onScheduleChange, healthSnapshot){
+function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, schedule, onScheduleChange, healthSnapshot,{allowScheduleOverride=true}={}){
     async function transaction(fn){
         const client=await pool.connect();
         try { await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result; }
@@ -29,6 +29,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
         loadTests(){return readResults()},
         schedule(){return schedule.snapshot()},
         setSchedule(data){
+            if(!allowScheduleOverride)throw problem(409,'Test override is available only in development.');
             if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw problem(400,'Choose a valid test override.');
             schedule.setOverride(data.enabled);
             return onScheduleChange();

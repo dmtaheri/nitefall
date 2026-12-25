@@ -1,0 +1,95 @@
+NITEFALL | Development / production separation
+==============================================
+Free local production preparation, not a public deployment. No public or admin
+HTML, CSS, fonts, layouts, or user-facing feature changes.
+
+DEVELOPMENT (existing)
+  Project: your current Git main checkout
+  Public site localhost:3000, private admin 127.0.0.1:3001
+  PostgreSQL nitefall database, localhost:5432
+  Secrets: Documents\Nitefall-Secrets\nitefall.env (unchanged)
+  Logs, backups, watchdog, dependency scans, load tests: LocalAppData\Nitefall
+  Existing ngrok tunnel and schedule override remain development only.
+
+PRODUCTION PREPARATION (new)
+  Project: a detached, clean Git release worktree, never the main checkout
+  Public site localhost:3100, private admin 127.0.0.1:3101
+  New separate PostgreSQL cluster, localhost:55432, empty nitefall DB
+  Secrets: Documents\Nitefall-Secrets\production\
+  Runtime & PostgreSQL: LocalAppData\Nitefall-Production
+  Unique credentials and cookie names. No development database or records copied.
+  Real Friday schedule only; no admin schedule overrides.
+  No ngrok forwarding, no automatic production watchdog or backup tasks yet.
+  Same machine/Windows user, not independent host-level security or availability.
+
+INSTALL DEVELOPMENT UPDATE
+1. In your existing project, stop ngrok if active, stop manual Node if active.
+   Pause the existing development watchdog; active calls will end:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Pause
+   Wait until -Action Status reports paused and no child process.
+2. Extract this ZIP into your existing project, overwriting its included files.
+3. In pgAdmin, select the existing nitefall database (port 5432), connected as
+   postgres. Open environment-development-setup.sql in Query Tool and press F5.
+   This is a small identity marker, not a database copy or deletion.
+   It is safe to repeat, and refuses to relabel a mismatched database.
+   DO NOT execute environment-production-setup.sql against development.
+4. Run:
+   node tests/environment.cjs
+   node scripts/Run-NitefallRegression.cjs --transport
+   Expected: 39/39 regression checks including transport. Fixtures only.
+5. Resume development:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Resume
+   Invoke-RestMethod http://localhost:3000/api/health
+   Expect environment: development, status: online. If startup fails, pause and
+   check configuration and migration; don't reset watchdog state or delete data.
+   Existing secrets remain outside Git. PGHOST=127.0.0.1, PGDATABASE=nitefall,
+   PGUSER=nitefall_app, PGPORT=5432 (or omitted), optional NITEFALL_ENV=development.
+   Check the private admin and a regular private match again.
+6. Review git status and git diff. Stage only the files in this update.
+   git commit -m "Separate development and production environments"
+   git push
+   Wait for GitHub Actions to pass: 39 regression, 5 Chromium browser, 8 PostgreSQL
+   checks (including identity/privileges), plus existing backup-retention check.
+
+CREATE A PRODUCTION RELEASE (ONLY AFTER THE COMMIT'S CI IS GREEN)
+From your development project (normal non-elevated PowerShell):
+   $release = "$HOME\Documents\Nitefall\Nitefall-Production"
+   git worktree add --detach "$release" HEAD
+   Set-Location "$release"
+   npm.cmd ci --omit=dev --ignore-scripts --no-audit --no-fund
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Initialize-NitefallProduction.ps1
+Initialization is one-time only. It uses the installed PostgreSQL 16-18 tools;
+if not detected, supply -PgBin with the relevant installed bin directory.
+It creates its own DB cluster on port 55432 with a random postgres password,
+applies actual SQL migrations, and generates distinct app/moderator/backup/admin
+passwords. It never stops or modifies the development cluster or reuses its data.
+If initialization fails, keep the files and inspect the error rather than
+deleting or rerunning blindly. Nothing should be overwritten.
+Start production from that release checkout:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Start-NitefallProduction.ps1
+Keep this window open. In another PowerShell:
+   Invoke-RestMethod http://localhost:3100/api/health
+   Invoke-RestMethod http://localhost:3000/api/health
+Both should show online with different environment names. Open production admin
+at http://127.0.0.1:3101 and development at http://127.0.0.1:3001.
+Production admin password is the NITEFALL_ADMIN_PASSWORD value in
+Documents\Nitefall-Secrets\production\nitefall.env. Do not share or commit it.
+Use a separate browser profile for production tests.
+Production matching follows the normal Friday 8–10 PM Eastern schedule.
+Never point the existing ngrok tunnel at production.
+
+STOP PRODUCTION
+Ctrl+C in the production window ends any production calls and stops Node.
+Normally the script stops the new cluster in finally. If it remains up, after
+the production Node process has stopped, from the production checkout:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Stop-NitefallProductionDatabase.ps1
+Development remains unaffected. Both listeners and the DB bind to loopback.
+
+FUTURE RELEASES
+Develop and test in existing main checkout. After successful CI, deliberately
+select a reviewed commit in production (stop production first; apply any new
+production DB migrations only after reviewing/backup; not automatic). Do not
+extract arbitrary development patches into production. Separate deployments,
+production DB backup/restore and an independent production watchdog, public
+HTTPS hosting, media connectivity and safety controls remain future work.
+Do not expose the production preparation environment to the general public.

@@ -3,7 +3,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
 const {performance}=require('node:perf_hooks');
-const {localDataRoot}=require('./event-log');
+const {profileFor,runtimeDirectory}=require('./runtime-config');
 const {dashboardState}=require('./watchdog');
 const DUMP=/^nitefall-\d{8}-\d{9}Z\.dump$/;
 const SAMPLE_MS=30000;
@@ -62,7 +62,7 @@ function cpuTotals(){
 }
 function cpuPercent(a,b){const total=b.total-a.total,idle=b.idle-a.idle;return total>0&&idle>=0&&idle<=total?Math.round((total-idle)*1000/total)/10:null}
 function createSystemHealth({pool,stats,bansReady,logger,now=Date.now,mono=()=>performance.now(),
-    backupRoot=path.join(localDataRoot(),'Nitefall','DatabaseBackup'),readBackup=readBackups,intervalMs=SAMPLE_MS}){
+    backupRoot=runtimeDirectory('DatabaseBackup'),readBackup=readBackups,intervalMs=SAMPLE_MS}){
     let timer=null,inFlight=null,previousCPU=cpuTotals(),lastDb=null,cache=null,stopped=false;
     const startedAt=new Date(now()).toISOString();
     async function take(){
@@ -100,7 +100,7 @@ function createSystemHealth({pool,stats,bansReady,logger,now=Date.now,mono=()=>p
             sampledAt:cache?.sampledAt||null,system:cache?.system||null,database:cache?.database||{status:'checking'},
             backup:cache?.backup||{status:'checking'},logs:cache?.logs||{status:'checking',recent:[]},
             live:{connectedBrowsers:live.connectedBrowsers,onlineSessions:new Set(live.sessionIds||[]).size,waiting:live.waiting,conversations:live.conversations},
-            watchdog:dashboardState(),restrictionReady:!!bansReady()};
+            watchdog:profileFor().name==='production'?{status:'not-configured',events:[]}:dashboardState(),restrictionReady:!!bansReady()};
     }
     return {snapshot,take,start(){if(timer!==null)return;stopped=false;timer=setInterval(take,intervalMs);timer.unref?.();return take()},stop(){stopped=true;if(timer!==null)clearInterval(timer);timer=null}};
 }

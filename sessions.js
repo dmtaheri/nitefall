@@ -1,5 +1,6 @@
 'use strict';
 const {logEvent}=require('./event-log');
+const {profileFor}=require('./runtime-config');
 
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 
@@ -17,7 +18,13 @@ const hosts = new Map([
 ]);
 
 function requestContext(req) {
-    return hosts.get(String(req.headers.host || '').toLowerCase()) || null;
+    const profile=profileFor();
+    const host=String(req.headers.host || '').toLowerCase();
+    if(profile.allowTunnel)return hosts.get(host)||null;
+    // Production preparation stays private, not behind the development tunnel.
+    if(req.socket?.remoteAddress!=='127.0.0.1'||['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-forwarded-port','x-real-ip','via','cf-connecting-ip'].some(h=>req.headers[h]!==undefined))return null;
+    if(!['localhost:'+profile.publicPort,'127.0.0.1:'+profile.publicPort].includes(host))return null;
+    return {origin:'http://'+host,secure:false,cookie:profile.cookie};
 }
 
 // Socket.IO polling requests may have no Origin. Browser WebSocket requests

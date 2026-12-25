@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const root=path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share'),'Nitefall','LoadTests');
+const root=require('./runtime-config').runtimeDirectory('LoadTests');
 const sizes=[10,25,50,100];
 const behaviorProfiles=['rapid-skip','friday-rush','start-stop','refresh','disconnect','duplicate-tabs','idle-queue','click-limits','endurance'];
 const profiles=['load','stress',...behaviorProfiles];

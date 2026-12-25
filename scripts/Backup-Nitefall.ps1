@@ -25,6 +25,7 @@ try {
     $lock = [IO.File]::Open((Join-Path $root 'backup.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     New-Item -ItemType Directory -Path $archives -Force | Out-Null
     $config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
+    if ([int]$config.Port -ne 5432) { throw 'Existing backup task is development only (port 5432).' }
     $credential = Import-Clixml -LiteralPath (Join-Path $root 'credential.xml')
     if ($credential.UserName -cne 'nitefall_backup') { throw 'Unexpected backup database user.' }
     $dump = Join-Path $config.PgBin 'pg_dump.exe'

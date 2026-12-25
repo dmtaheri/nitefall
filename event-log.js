@@ -2,6 +2,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const os=require('node:os');
+const {runtimeDirectory}=require('./runtime-config');
 const DAY=86400000;
 const MAX_BYTES=1024*1024;
 const RETENTION=14;
@@ -24,7 +25,7 @@ function safeCode(error){
 }
 function count(value){return Number.isSafeInteger(value)&&value>=0?value:null}
 function localDataRoot(){return process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share')}
-function defaultLogDir(){return path.join(localDataRoot(),'Nitefall','ServerLogs')}
+function defaultLogDir(){return runtimeDirectory('ServerLogs')}
 function day(t){return new Date(t).toISOString().slice(0,10)}
 function fileName(t){return 'nitefall-'+day(t)+'.log'}
 const namePattern=/^nitefall-(\d{4}-\d{2}-\d{2})\.log$/;

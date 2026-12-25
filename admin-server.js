@@ -6,13 +6,13 @@ const path=require('node:path');
 const {randomBytes,createHash,timingSafeEqual}=require('node:crypto');
 const {commonHeaders,duplicateSensitiveHeaders,bodyDeclared}=require('./security');
 
-const PORT=3001, COOKIE='nitefall_admin', IDLE=30*60*1000, MAX=8*60*60*1000;
+const PORT=3001, IDLE=30*60*1000, MAX=8*60*60*1000;
 const digest=value=>createHash('sha256').update(value).digest();
 const random=()=>randomBytes(32).toString('base64url');
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&timingSafeEqual(digest(a),digest(b));
 const headers={...commonHeaders,'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'","Permissions-Policy":"camera=(), microphone=(), geolocation=()"};
 function json(res,status,value){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(value))}
-function readCookie(req){
+function readCookie(req,COOKIE){
     const entries=String(req.headers.cookie||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(COOKIE+'='));
     const token=entries.length===1?entries[0].slice(COOKIE.length+1):'';
     return /^[A-Za-z0-9_-]{43}$/.test(token)?token:null;
@@ -43,13 +43,15 @@ function readBody(req){
         req.on('error',()=>fail(bodyError('Request interrupted.',400)));
     });
 }
-function createAdminServer({password,store,port=PORT,now=Date.now}){
+function createAdminServer({password,store,port=PORT,now=Date.now,cookieName='nitefall_admin'}){
+    if(!['nitefall_admin','nitefall_prod_admin'].includes(cookieName))throw Error('Invalid admin cookie');
+    const COOKIE=cookieName;
     if(typeof password!=='string'||password.length<16||password.length>128)throw Error('ADMIN_PASSWORD_REQUIRED');
     const passwordHash=digest(password);let auth=null,failures=0,lockUntil=0,windowStart=0;
     const host='127.0.0.1:'+port,origin='http://'+host;
     const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/admin.css',['admin.css','text/css; charset=utf-8']],['/admin.js',['admin.js','application/javascript; charset=utf-8']]]);
     function validSession(req){
-        const token=readCookie(req);
+        const token=readCookie(req,COOKIE);
         if(!auth||now()>=auth.until||now()-auth.last>=IDLE){auth=null;return null}
         if(!token||!timingSafeEqual(digest(token),auth.hash))return null;
         // Automatic overview polling does not keep an unattended admin logged in.

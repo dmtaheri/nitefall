@@ -7,6 +7,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This setup requires Windows.' }
+if ($Port -ne 5432) { throw 'Existing backup installer is development only (port 5432).' }
 $root = Join-Path $env:LOCALAPPDATA 'Nitefall\DatabaseBackup'
 $runner = Join-Path $PSScriptRoot 'Backup-Nitefall.ps1'
 if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) { throw 'Missing backup script.' }

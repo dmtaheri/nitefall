@@ -1,5 +1,11 @@
 'use strict';
 
+const {readRuntimeConfig,assertDatabaseIdentity}=require('./runtime-config');
+let config;
+try{config=readRuntimeConfig()}catch{
+    console.error('Invalid Nitefall environment configuration. Use the matching environment file and database port.');
+    process.exit(1);
+}
 const {configureEventLog,logEvent,safeCode}=require('./event-log');
 const {createSystemHealth}=require('./system-health');
 const {createLiveness}=require('./watchdog-liveness');
@@ -31,19 +37,10 @@ const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
 
-const PORT = 3000;
-
-// Credentials are loaded from your separate Nitefall-Secrets file.
-if (process.env.PGHOST !== '127.0.0.1' ||
-    process.env.PGDATABASE !== 'nitefall' ||
-    process.env.PGUSER !== 'nitefall_app' ||
-    !process.env.PGPASSWORD) {
-    logEvent('startup-failed','configuration-error');
-    console.error('Missing or unexpected local database configuration. Start with the Nitefall env file.');
-    process.exit(1);
-}
+const PORT = config.publicPort;
 
 const pool = new Pool({
+    ...config.db,
     max: 5,
     connectionTimeoutMillis: 5000,
     idleTimeoutMillis: 10000,
@@ -51,7 +48,7 @@ const pool = new Pool({
 });
 pool.on('error', err => {logEvent('db-connection-error',err);console.error('Database connection error:',safeCode(err));});
 
-const metricsPool = new Pool({max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
+const metricsPool = new Pool({...config.db,max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
 metricsPool.on('error',err=>{logEvent('analytics-connection-error',err);console.error('Analytics connection error:',safeCode(err));});
 const analytics=createAnalytics(metricsPool);
 const blocks = createBlockStore(pool);
@@ -124,6 +121,7 @@ app.get('/api/health', async (req, res) => {
     catch { online = false; }
     res.status(online ? 200 : 503).json({
         service: 'Nitefall',
+        environment: config.name,
         status: online ? 'online' : 'degraded',
         database: online ? 'online' : 'unavailable',
         connectedClients: io.of('/').sockets.size,
@@ -178,24 +176,24 @@ async function startPrivateAdmin() {
         console.log('Private admin disabled: admin credentials not configured.');
         return;
     }
-    const adminPool = new Pool({host:'127.0.0.1',port:Number(process.env.PGPORT||5432),
-        database:'nitefall',user:'nitefall_moderator',password:dbPassword,max:3,
+    const adminPool = new Pool({...config.db,user:'nitefall_moderator',password:dbPassword,max:3,
         connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
     adminPool.on('error', err=>{logEvent('admin-db-error',err);console.error('Admin database connection error:',safeCode(err));});
     try {
         // Validate distinct credentials and restricted schema without exposing tokens.
+        await assertDatabaseIdentity(adminPool,config,'nitefall_moderator');
         await adminPool.query('SELECT id, last_seen_at FROM nitefall.sessions LIMIT 0');
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot());
-        const privateServer=createAdminServer({password,store});
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride});
+        const privateServer=createAdminServer({password,store,port:config.adminPort,cookieName:config.adminCookie});
         privateServer.on('error',err=>{
             logEvent('admin-listener-error',err);
             console.error('Private admin listener unavailable:',safeCode(err));
             adminPool.end().catch(()=>{});
         });
-        privateServer.listen(3001,'127.0.0.1',()=>{logEvent('admin-started');console.log('Private admin dashboard: http://127.0.0.1:3001 (local computer only)');});
+        privateServer.listen(config.adminPort,'127.0.0.1',()=>{logEvent('admin-started');console.log(`Private admin dashboard: http://127.0.0.1:${config.adminPort} (local computer only)`);});
     } catch(err) {
         logEvent('admin-start-failed',err);
         console.error('Private admin unavailable:',safeCode(err));
@@ -204,6 +202,9 @@ async function startPrivateAdmin() {
 }
 
 async function start() {
+    // Never read or write data until its protected environment identity is verified.
+    await assertDatabaseIdentity(pool,config);
+    await assertDatabaseIdentity(metricsPool,config);
     // Refuse to start if the restricted account cannot access the session table.
     await pool.query('SELECT id FROM nitefall.sessions LIMIT 0');
     const reportCheck = await pool.query(
@@ -280,13 +281,14 @@ async function start() {
         cleanup.start();
         systemHealth.start();
         console.log('System health monitoring active: 30-second samples, 14-day bounded event logs');
-        console.log(`Nitefall running at http://localhost:${PORT}`);
+        console.log(`Nitefall [${config.name}] running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(err=>{logEvent('admin-start-failed',err);console.error('Private admin startup failed.');});
     });
 }
 start().catch(async err => {
     logEvent('startup-failed',err);
     console.error('Database startup check failed:',safeCode(err));
+    if(err?.code==='configuration-error')console.error('Database environment marker is missing or does not match this profile.');
     await pool.end().catch(() => {});
     await metricsPool.end().catch(()=>{});
     process.exitCode = 1;
