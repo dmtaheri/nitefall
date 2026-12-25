@@ -49,6 +49,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Run isolated regression and transport checks
         run: node scripts/Run-NitefallRegression.cjs --transport
+      - name: Verify production backup safety
+        run: node integration/production-backup-test.cjs
       - name: Verify backup retention rules
         shell: pwsh
         run: ./tests/backup-retention.ps1

@@ -1,0 +1,67 @@
+NITEFALL - PRODUCTION POSTGRESQL BACKUP AND RESTORE VERIFICATION
+
+Install from the development project while the existing production server is online.
+No changes to database schema, public frontend, admin design, production server
+release, development backup tasks, or production release controller.
+
+1. Extract the ZIP into the development project (not Nitefall-Production).
+2. node integration/production-backup-test.cjs
+3. In another window, ensure http://localhost:3100/api/health reports production
+   with database online. Leave the production controller running.
+4. Run in Windows PowerShell as the Windows user who initialized production:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallProductionBackup.ps1
+   This creates a real logical backup and performs a real isolated restore.
+   Both must succeed before automated tasks are registered. No npm install or
+   additional PostgreSQL installation required.
+
+The runner is installed in %LOCALAPPDATA%\Nitefall-Production\DatabaseBackup\Runner.
+Scheduled task names:
+   Nitefall Production PostgreSQL Backup
+   Nitefall Production PostgreSQL Restore Test
+The first attempts every two hours and on logon, skipping when a verified archive
+is less than 24 hours old. A weekly restore runs Sundays at 12:35 PM local time.
+Both tasks run hidden, as your existing Windows user, when logged on.
+No task starts production if it is stopped. Offline backup attempts are logged as
+failures when there is no recent valid archive. An overdue restore can still run
+without production online, using a local archive. Sleep/offline time can delay jobs.
+
+Manual PowerShell commands:
+   $runner = "$env:LOCALAPPDATA\Nitefall-Production\DatabaseBackup\Runner\Production-Backup.cjs"
+   node $runner status
+   node $runner backup
+   node $runner restore-test
+
+Inspect:
+   Get-ChildItem "$env:LOCALAPPDATA\Nitefall-Production\DatabaseBackup\Archives"
+   Get-ScheduledTask -TaskName "Nitefall Production PostgreSQL Backup","Nitefall Production PostgreSQL Restore Test" | Select TaskName,State
+   Get-ScheduledTask -TaskName "Nitefall Production PostgreSQL Backup","Nitefall Production PostgreSQL Restore Test" | Get-ScheduledTaskInfo | Select TaskName,LastRunTime,LastTaskResult,NextRunTime
+   Get-NetTCPConnection -LocalPort 55434 -State Listen -ErrorAction SilentlyContinue
+
+The final command should show nothing after a successful restore. The live
+production (55432) and development (5432) clusters are never restore targets.
+A restore uses its own new cluster on 55434 and verifies directory identity before
+restoring. The PostgreSQL server uses a temporary random credential that is not
+the production credential. Temporary restore data is removed after confirmed
+shutdown. Never delete operation.lock without checking if its process/restore
+cluster is still active. If a test fails to clean up, preserve the temporary folder
+and inspect it before attempting recovery. Never manually stop processes by port.
+
+Archives contain real production data; do not put them in Git, email, or public
+folders. Each archive has a SHA-256 sidecar and same-snapshot row-count manifest.
+Retention removes verified copies older than 14 days only after a new successful
+backup, and only when a successfully restored copy is present and valid. The newest
+two and the last restored copy are always protected; invalid files are retained for
+inspection. This is logical database backup, not full PostgreSQL cluster backup,
+role/password backup, disk-failure protection, or point-in-time recovery. Preserve
+production credentials and cluster configuration separately and securely. Keep an
+encrypted copy of backups on separate storage when available. Do not restore
+archives over live production when performing routine tests.
+
+The existing production System Health screen should show backup status after its
+next sample (around 30 seconds). Restore verification uses the private runner's
+status command and restore-status.json; there is no new frontend or admin tab.
+
+The portable regression safety checks run with the existing GitHub Actions
+workflow; they use synthetic files only and cannot see real production data.
+Windows scheduled tasks and real PostgreSQL restore are validated by the installer
+on the actual Windows host, not by the portable tests.
