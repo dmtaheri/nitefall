@@ -1,0 +1,120 @@
+'use strict';
+
+const { randomBytes, randomUUID, createHash } = require('node:crypto');
+
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Private test only: explicit allowed origins; no arbitrary forwarded headers.
+const hosts = new Map([
+    ['localhost:3000', { origin: 'http://localhost:3000', secure: false, cookie: 'nitefall_session' }],
+    ['127.0.0.1:3000', { origin: 'http://127.0.0.1:3000', secure: false, cookie: 'nitefall_session' }],
+    ['alright-deuce-unusable.ngrok-free.dev', {
+        origin: 'https://alright-deuce-unusable.ngrok-free.dev',
+        secure: true,
+        cookie: '__Host-nitefall_session'
+    }]
+]);
+
+function requestContext(req) {
+    return hosts.get(String(req.headers.host || '').toLowerCase()) || null;
+}
+
+// Socket.IO polling requests may have no Origin. Browser WebSocket requests
+// and cross-origin requests that do carry Origin must match the allowed host.
+function allowedSocketRequest(req) {
+    const ctx = requestContext(req);
+    return Boolean(ctx && (req.headers.origin === undefined || req.headers.origin === ctx.origin));
+}
+
+function tokenFromCookie(header, name) {
+    if (typeof header !== 'string') return null;
+    const tokens = header.split(';').map(part => part.trim())
+        .filter(part => part.startsWith(name + '='))
+        .map(part => part.slice(name.length + 1));
+    if (tokens.length !== 1 || !/^[A-Za-z0-9_-]{43}$/.test(tokens[0])) return null;
+    return tokens[0];
+}
+
+function hashToken(token) {
+    return createHash('sha256').update(token, 'utf8').digest();
+}
+
+function createSessionStore(pool) {
+    return {
+        async resume(token) {
+            if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+            const result = await pool.query(
+                'UPDATE nitefall.sessions SET last_seen_at = now() ' +
+                'WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() ' +
+                'RETURNING id, expires_at',
+                [hashToken(token)]
+            );
+            return result.rows[0] || null;
+        },
+        async create() {
+            const token = randomBytes(32).toString('base64url');
+            const id = randomUUID();
+            const result = await pool.query(
+                'INSERT INTO nitefall.sessions (id, token_hash, expires_at) ' +
+                "VALUES ($1, $2, now() + interval '7 days') RETURNING id, expires_at",
+                [id, hashToken(token)]
+            );
+            return { ...result.rows[0], token };
+        }
+    };
+}
+
+function installSessions(app, io, pool) {
+    const store = createSessionStore(pool);
+    // Modest global issuance limit for the closed test; not a public abuse control.
+    let issuanceWindow = 0, issued = 0;
+
+    app.post('/api/session', async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        const ctx = requestContext(req);
+        // Strict same-origin POST; never mint sessions via a cross-site request.
+        if (!ctx || req.headers.origin !== ctx.origin) {
+            return res.status(403).json({ error: 'origin-not-allowed' });
+        }
+        try {
+            const token = tokenFromCookie(req.headers.cookie, ctx.cookie);
+            if (await store.resume(token)) return res.json({ status: 'ready' });
+            const now = Date.now();
+            if (now - issuanceWindow >= 60000) {
+                issuanceWindow = now;
+                issued = 0;
+            }
+            if (issued >= 30) return res.status(429).json({ error: 'try-again-later' });
+            issued++;
+            const fresh = await store.create();
+            const maxAge = Math.min(SESSION_MS, Math.max(0, new Date(fresh.expires_at).getTime() - Date.now()));
+            res.cookie(ctx.cookie, fresh.token, {
+                httpOnly: true, secure: ctx.secure, sameSite: 'strict',
+                path: '/', maxAge
+            });
+            return res.status(201).json({ status: 'ready' });
+        } catch (err) {
+            console.error('Session database operation failed:', err.code || 'database-error');
+            return res.status(503).json({ error: 'session-unavailable' });
+        }
+    });
+
+    // Runs before the existing connection handler: no unauthenticated matching.
+    io.use(async (socket, next) => {
+        const req = socket.request;
+        if (!allowedSocketRequest(req)) return next(new Error('ORIGIN_NOT_ALLOWED'));
+        const ctx = requestContext(req);
+        try {
+            const session = await store.resume(tokenFromCookie(req.headers.cookie, ctx.cookie));
+            if (!session) return next(new Error('SESSION_REQUIRED'));
+            socket.data.sessionId = session.id;
+            socket.data.sessionExpiresAt = new Date(session.expires_at).getTime();
+            return next();
+        } catch (err) {
+            console.error('Session authentication failed:', err.code || 'database-error');
+            return next(new Error('SESSION_UNAVAILABLE'));
+        }
+    });
+}
+
+module.exports = { requestContext, allowedSocketRequest, tokenFromCookie, hashToken, createSessionStore, installSessions };

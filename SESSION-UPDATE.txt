@@ -1,0 +1,47 @@
+Nitefall v0.1.x - Anonymous PostgreSQL sessions (private test)
+
+This adds sessions.js and tests/sessions.cjs, and replaces server.js and
+public/js/socket-client.js with versions based on the files supplied in chat.
+It deliberately leaves app.js, matchmaking.js, the UI and the video code alone.
+
+Before installing, stop Node and ngrok. Verify your PostgreSQL sessions table
+exists and npm.cmd install pg completed. Keep the database password in the
+separate Nitefall-Secrets folder, never inside public or GitHub.
+Back up server.js and public/js/socket-client.js or commit your previous work.
+
+From your project directory, extract the ZIP into that directory and run:
+    node tests/sessions.cjs
+    $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+    node "--env-file=$envFile" server.js
+
+For this build, the only accepted browser hosts are localhost:3000,
+127.0.0.1:3000 and your existing ngrok development hostname. Keep ngrok
+password protected; do not expose PostgreSQL. Hard-refresh old browser tabs.
+
+Each browser POSTs to /api/session before connecting. The server issues a
+random 32-byte credential in an HttpOnly SameSite=Strict cookie (Secure,
+host-prefixed cookie for HTTPS). Only its SHA-256 hash, random session ID and
+timestamps are stored. No raw credential is returned in JSON, logged or
+stored in PostgreSQL. Sessions expire after seven days, fixed from creation,
+and an already connected socket is disconnected at expiry. The next page
+refresh creates a new session if needed. A repeat browser within that time
+reuses its existing session. Use separate browsers or incognito profiles
+when testing two different sessions. The local and ngrok URLs have different
+cookie scopes.
+
+Test in pgAdmin as postgres:
+    SELECT id, created_at, last_seen_at, expires_at, revoked_at
+    FROM nitefall.sessions ORDER BY created_at DESC;
+
+The database currently rejects expired/revoked credentials, but expiry does
+not automatically delete records. We will implement retention cleanup with
+the reporting schema. For this test only, an administrator may delete expired
+session rows using the database Query Tool. A session cookie can be cleared
+or replaced; it is not verified identity, persistent bans, proof of age, or
+a duplicate-tab matchmaking safeguard. Reporting, bans, retention, admin
+authorization, privacy notice updates, and production abuse controls are
+not implemented. Never open this development server to strangers.
+
+Tests: node tests/sessions.cjs exercises mocked database responses and
+browser startup, not a real PostgreSQL server or physical browser. Your
+local integration test is required.
