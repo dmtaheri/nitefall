@@ -1,0 +1,55 @@
+NITEFALL - REAL BROWSER END-TO-END TESTING
+Install into the existing project (do not replace public/ or server.js).
+No frontend or admin UI changes. No migration, deployment, or watchdog change.
+
+In PowerShell in the existing project:
+  npm.cmd install --save-dev --save-exact playwright@1.62.1
+  npx.cmd playwright install chromium --only-shell
+  node e2e/run.cjs
+
+This installs the open-source Playwright library as a development dependency,
+updates package.json/package-lock.json, downloads the headless Chromium browser
+and runs five independent scenarios. The actual UI is served at a dynamically
+assigned loopback-only port, so your existing Node app may remain running.
+Use no env file, ngrok, or PostgreSQL connection for these tests.
+The fixture uses fresh in-memory session, report, block records, and the real
+Socket.IO, matchmaking, rate-limits, location-validation, session store, packet
+validation and connection statistics logic. The schedule override exists only
+inside the fixture. Host-candidate WebRTC between real Chromium pages uses
+synthetic media and does not contact STUN or TURN. Browser contexts do not share
+your normal cookies or media permissions. Permission denial is simulated by a
+test-only getUserMedia rejection. No screenshots, video, chat archives or
+production secrets are uploaded.
+
+Coverage:
+- unchecked 18+ gate, consent, simulated permission denial, queue stays empty
+- manual location selection and incompatible 5 mile radii, queue cancellation
+- two independent clients receive native WebRTC video/audio RTP, chat safely
+  in both directions, Next on phone-sized Chromium, third client and Stop
+- refresh disconnect, anonymous cookie resumption, rematch, media shutdown
+- report + block, immediate media shutdown, server-side exclusion after reload
+- unmatched state cleanup after each scenario and browser JS exceptions
+
+These are Chromium browser tests, not physical iPhone/Safari tests or tests of
+actual Internet NAT traversal, PostgreSQL durability, or actual cameras/mics.
+Existing regression tests separately exercise other backend behavior.
+The real frontend index must load both /socket.io/socket.io.js and
+js/socket-client.js as your working live test already does.
+
+GitHub Actions:
+Existing 38 regression checks and backup-retention step remain. The workflow
+installs only headless Chromium and its OS dependencies; tests then run in the
+same standard Ubuntu job on push/PR to main or manual trigger. A failed scenario
+fails the job, not just the summary. No artifact uploads or paid runners.
+Keep your existing zero-dollar Actions hard spending limit. Private repo
+included-minute usage still applies.
+
+After the local tests pass:
+  git status
+  git add -- .github/workflows/nitefall-regression.yml e2e package.json package-lock.json PLAYWRIGHT-UPDATE.txt
+  git commit -m "Add Playwright browser end-to-end tests"
+  git push
+
+Check Actions > Nitefall regression tests. Look for the new browser test step
+and a five-scenario summary. A red result means inspect the failing step; do
+not disable tests just to make the workflow green.
