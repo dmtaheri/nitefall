@@ -1,0 +1,20 @@
+{
+  "name": "nitefall-frontend",
+  "version": "1.0.0",
+  "description": "A private, simulated prototype, not a public video chat service. The visual design is unchanged. No real stranger connections, SMS, server reporting, analytics, or age verification are implemented. Do not publicly deploy this as a live service.",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0",
+    "socket.io": "^4.8.4"
+  }
+}

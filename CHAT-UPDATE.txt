@@ -1,0 +1,13 @@
+Nitefall local text-chat update (private localhost test only)
+-------------------------------------------------------------
+Stop the server, back up matchmaking.js and public/js/app.js,
+then extract this ZIP directly into your project root.
+It replaces only those two application files. Keep your working
+index.html and socket-client.js unchanged.
+
+The previously matched pair can exchange up to 300 characters per
+message. Server checks match membership and rate-limits messages.
+The test server does not archive message text or print it to the log.
+Recipients can still copy messages. Remote media and reporting are
+not connected; no public access or production safety guarantees.
+Run node test-chat.cjs for a mock server logic check.

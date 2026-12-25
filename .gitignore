@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Environment variables and credentials
+.env
+.env.*
+*.pem
+*.key
+ngrok.yml
+nitefall-policy.yml
+
+# Logs
+*.log
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Backups
+backup*/
+app-before-*.js
+*.zip
+
+# Operating system files
+.DS_Store
+Thumbs.db

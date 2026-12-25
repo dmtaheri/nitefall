@@ -1,0 +1,24 @@
+Nitefall - Private localhost WebRTC update
+
+This applies on top of the working local text chat update. Replace only
+matchmaking.js and public/js/app.js. Do not replace your existing server.js,
+index.html or socket-client.js. Stop the server and back up both files first.
+Restart with node server.js and hard-refresh both browser tabs.
+
+Use trusted adult testers on localhost only. Choose compatible locations and
+radii. Complete the 18+ confirmation, camera/microphone sharing consent, and
+device permissions. Click Start in both tabs. The other person panel should
+show actual WebRTC video once the connection is established. Sound is muted
+initially to prevent feedback; use headphones before selecting Unmute partner.
+Stop ends the match and releases local devices. Next ends the previous
+connection and searches again. Device sharing consent is valid for this page
+session; browser permission prompts may still appear.
+
+No new packages, domain, STUN or TURN service are needed for this local test.
+Not a public or production deployment: no relay infrastructure, verified age,
+server-side reporting, live moderation or production abuse controls.
+Do not expose this server to the internet or strangers.
+
+Test: node test-video.cjs (isolated mock server matchmaking/signaling test).
+Mock browser tests and existing demo regression tests also passed during
+development. Physical camera/audio interoperability has not been tested here.
