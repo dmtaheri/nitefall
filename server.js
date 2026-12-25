@@ -12,6 +12,7 @@ const { createBanStore, enforceBans } = require('./bans');
 const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
+const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
 
@@ -42,6 +43,7 @@ const bans = createBanStore(pool);
 const app = express();
 const server = http.createServer(app);
 const limits=createRateLimits();
+const connections=createConnectionStats();
 const locations=createLocationService({limits});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
@@ -105,7 +107,7 @@ io.on('connection', socket => {
         return;
     }
     locations.attach(socket);
-    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations);
+    registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections);
     analytics.observe(io.of('/').sockets);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
@@ -136,7 +138,7 @@ async function startPrivateAdmin() {
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot());
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot());
         const privateServer=createAdminServer({password,store});
         privateServer.on('error',err=>{
             console.error('Private admin listener unavailable:',err.code||'listener-error');
@@ -210,6 +212,7 @@ async function start() {
         console.log('Backend analytics collection active');
         console.log('Backend rate limiting active');
         console.log('Backend location validation active');
+        console.log('STUN-only connection diagnostics active (no TURN)');
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });

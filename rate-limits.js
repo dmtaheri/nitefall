@@ -11,6 +11,7 @@ const rules=Object.freeze({
  ipProvider:{global:4,globalWindow:1000,label:'External location lookups'},
  report:{limit:5,window:60000,global:150,globalWindow:60000,label:'Reports'},
  block:{limit:10,window:60000,global:300,globalWindow:60000,label:'Blocks'},
+ rtcStatus:{limit:300,window:60000,global:6000,globalWindow:60000,label:'Video connection diagnostics'},
  signal:{limit:100,window:10000,global:12000,globalWindow:60000,label:'WebRTC signaling'},
  sessionRequest:{global:300,globalWindow:60000,label:'Session bootstrap requests'},
  sessionCreate:{global:30,globalWindow:60000,label:'New anonymous sessions'},

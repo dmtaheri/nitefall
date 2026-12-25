@@ -29,6 +29,7 @@
       <nav aria-label="Dashboard sections">
         <button data-tab="overview" class="selected">Overview</button>
         <button data-tab="analytics">Analytics</button>
+        <button data-tab="connections">Connections</button>
         <button data-tab="security">Security</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
         <button data-tab="sessions">Sessions</button>
@@ -66,6 +67,12 @@
           <section class="panel"><div class="panel-head"><h2>Device breakdown</h2></div><p class="panel-note">One device category per session per day; browser-reported.</p><div id="analytics-devices" class="table-wrap"></div></section>
         </div>
         <section class="panel"><div class="panel-head"><h2>Daily activity</h2></div><div id="analytics-daily" class="table-wrap"></div><p class="panel-note analytics-footnote">Matches count server-created pairs, not verified video connections. Friday returns count sessions also seen the previous Friday, across the whole day; seven-day session expiration limits this metric. Reports and dashboard bans include existing records; they are not verified violations. Rates per 100 matches use recorded dates, not match-linked cohorts; they can exceed 100 and may include earlier reports or bans on the first recorded day. Private test traffic is included.</p></section>
+      </section>
+      <section id="connections" class="view" hidden>
+        <p id="connections-status" class="panel-note" role="status">Loading connection diagnostics…</p>
+        <div class="metrics" id="connections-metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Connection setup failures</h2></div><div id="connections-failures" class="table-wrap"></div><p class="panel-note">Browser-reported outcomes, not proof of video or audio playback. A match creates two browser attempts. Setup success rate excludes pending attempts and browser attempts that ended before a result was received. A lost signaling connection may prevent reporting. All counts reset when Node restarts.</p></section>
+        <section class="panel"><div class="panel-head"><h2>ICE configuration</h2></div><p class="panel-note">Cloudflare STUN · Direct WebRTC · No TURN relay configured. No paid relay usage. Direct connections may expose IP addresses to partners. Diagnostics do not store network addresses, SDP, media or chat content.</p></section>
       </section>
       <section id="security" class="view" hidden>
         <p id="security-status" class="panel-note" role="status">Loading security activity…</p>

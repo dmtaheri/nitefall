@@ -31,7 +31,7 @@ function markReportTargetEnded(socketId, matchId) {
     if (row && row.until === Infinity) row.until = Date.now() + REPORT_WINDOW_MS;
 }
 
-function endBlockedPair(io, a, b, analytics) {
+function endBlockedPair(io, a, b, analytics, connections) {
     for (const [id, match] of partners) {
         const own = sessionId(io.of('/').sockets.get(id));
         const other = sessionId(io.of('/').sockets.get(match.peer));
@@ -39,6 +39,7 @@ function endBlockedPair(io, a, b, analytics) {
         markReportTargetEnded(id, match.matchId);
         markReportTargetEnded(match.peer, match.matchId);
         analytics?.matchEnd(match.matchId);
+        connections?.matchEnd(match.matchId);
         partners.delete(id);
         partners.delete(match.peer);
         // Do not tell either participant who requested a block.
@@ -66,7 +67,7 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations) {
+function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections) {
     const sid=()=>sessionId(socket);
     function reject(respond,result){
         return respond({status:result.status,retryAfterMs:result.retryAfterMs});
@@ -91,6 +92,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         markReportTargetEnded(socket.id, match.matchId);
         markReportTargetEnded(match.peer, match.matchId);
         analytics?.matchEnd(match.matchId);
+        connections?.matchEnd(match.matchId);
         partners.delete(socket.id);
         partners.delete(match.peer);
         io.to(match.peer).emit('match:ended', { matchId: match.matchId });
@@ -155,6 +157,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
             waiting.delete(id);
             const matchId = randomUUID();
             analytics?.matchStart(matchId,socket.id,id);
+            connections?.matchStart(matchId,socket.id,id);
             partners.set(socket.id, { peer: id, matchId });
             partners.set(id, { peer: socket.id, matchId });
             lastPartner.delete(id);
@@ -196,6 +199,21 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         const text = data.text.trim();
         io.to(match.peer).emit('chat:message', { matchId: match.matchId, text });
         respond({ status: 'sent' });
+    });
+
+    // Aggregate browser-reported outcomes only, tied to an active match.
+    socket.on('rtc:status', (data, reply) => {
+        const respond = typeof reply === 'function' ? reply : () => {};
+        const budget=limits?.take('rtcStatus',sid());
+        if(budget&&!budget.allowed)return reject(respond,budget);
+        const match=partners.get(socket.id);
+        if(!connections||!sid()||!match||data?.matchId!==match.matchId)
+            return respond({status:'not-matched'});
+        if(!['connected','interrupted','failed'].includes(data.event)||
+           (data.event==='failed'&&!require('./connection-stats').failureReasons.has(data.reason))){
+            invalid('rtcStatus');return respond({status:'invalid-status'});
+        }
+        return respond({status:connections.observe(match.matchId,socket.id,data.event,data.reason)?'recorded':'ignored'});
     });
 
     // WebRTC signaling: relay only to the current partner, never broadcast.
@@ -268,7 +286,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         if (!blocks) return 'unavailable';
         try {
             await blocks.block(target.reporter, target.reported);
-            endBlockedPair(io, target.reporter, target.reported, analytics);
+            endBlockedPair(io, target.reporter, target.reported, analytics, connections);
             return 'blocked';
         } catch (err) {
             console.error('Block storage failed:', err.code || 'database-error');

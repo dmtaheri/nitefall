@@ -4,6 +4,7 @@ let csrf=null, data=null, activeTab='overview', busy=false, refreshBusy=false, g
 const tabs={
  overview:['Overview','Live moderation and service activity'],
  analytics:['Analytics','Usage, matchmaking and growth'],
+ connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits and recent rejected activity'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
@@ -42,6 +43,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(data)render();
  if(tab==='analytics')loadAnalytics();
  if(tab==='security')loadSecurity();
+ if(tab==='connections')loadConnections();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -76,7 +78,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -128,6 +130,33 @@ async function loadAnalytics(){
  catch(e){if(ticket===analyticsTicket&&session===generation)$('analytics-status').textContent='Analytics unavailable. Data may be stale. '+e.message}
 }
 $('analytics-range').addEventListener('change',()=>{$('analytics-status').textContent='Loading selected date range…';loadAnalytics()});
+let connectionTicket=0;
+function renderConnections(r){
+ const root=$('connections-metrics');root.replaceChildren();
+ const cards=[
+ ['Browser attempts',fmt(r.attempts),fmt(r.matches)+' matched pairs'],
+ ['Connected',fmt(r.connected),fmt(r.bothConnected)+' pairs with both browsers reporting connected'],
+ ['Setup failed',fmt(r.failed),'Browser-reported initial failures'],
+ ['Success rate',r.successRate==null?'—':r.successRate+'%','Among reported initial outcomes'],
+ ['Average setup',r.avgSetupMs==null?'—':(r.avgSetupMs/1000).toFixed(2)+'s','Server match creation to connected report'],
+ ['Ended before result',fmt(r.endedBeforeResult),'Includes skips, stops and missing reports'],
+ ['Pending now',fmt(r.pending),'Awaiting first report'],
+ ['Connected now',fmt(r.connectedNow),'Active browser endpoints'],
+ ['Interruptions',fmt(r.interruptions),fmt(r.interruptedNow)+' interrupted now'],
+ ['Recovered',fmt(r.recovered),'Returned to connected after interruption'],
+ ['Lost after setup',fmt(r.lost),'Browser-reported terminal failures']
+ ];
+ for(const [name,value,note] of cards){const a=element('article');a.append(element('span',name),element('strong',value),element('small',note));root.append(a)}
+ const names={setup:'WebRTC setup',signaling:'Signaling',timeout:'Setup timed out','ice-failed':'Connection failed','transport-lost':'Connection lost during setup',device:'Device change'};
+ table('connections-failures',['Reason','Browser attempts'],Object.entries(r.failures).map(([reason,n])=>[names[reason]||label(reason),fmt(n)]));
+ $('connections-status').textContent='Since server start · '+dt(r.startedAt)+' · Updated '+new Date(r.timestamp).toLocaleTimeString();
+}
+async function loadConnections(){
+ if(!csrf||activeTab!=='connections')return;
+ const ticket=++connectionTicket,session=generation;
+ try{const result=await api('connections');if(ticket===connectionTicket&&session===generation&&activeTab==='connections')renderConnections(result)}
+ catch(e){if(ticket===connectionTicket&&session===generation&&activeTab==='connections')$('connections-status').textContent='Connection data unavailable. Data may be stale. '+e.message}
+}
 let securityTicket=0;
 function renderSecurity(result){
  const root=$('security-metrics');root.replaceChildren();

@@ -1,0 +1,67 @@
+NITEFALL — STUN AND CONNECTION DIAGNOSTICS
+Install after the Backend Location Validation update. No packages, SQL
+migrations, new credentials, domain, TURN or paid relay service required.
+
+1. Stop Node and ngrok. In PowerShell:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+   Expand-Archive -Path "$HOME\Downloads\Nitefall-STUN-Update.zip" -DestinationPath . -Force
+   node apply-stun-ui.cjs
+
+   The patch modifies your existing app.js only in targeted places and
+   accepts the previous empty ICE config or Google STUN config. It is
+   idempotent and refuses unexpected source rather than writing a partial
+   edit. Public CSS and layout remain unchanged.
+
+2. Run:
+   node tests/connections.cjs
+   node tests/stun-ui.cjs
+   node tests/location-validation.cjs
+   node tests/rate-limits.cjs
+   node tests/admin.cjs
+
+3. Start Node:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+
+   Look for STUN-only connection diagnostics active (no TURN).
+   Restart your existing password-protected ngrok tunnel on port 3000.
+   Never expose the private admin port 3001.
+
+4. Manual test:
+   Open the Nitefall link on computer/phone using trusted adult testers.
+   Use the same supported city/radius, confirm 18+, allow camera/mic
+   and consent to live video. Prefer phone cellular + computer Wi-Fi
+   to ensure different networks. Confirm video, audio, text, Next/Stop.
+   Manually type http://127.0.0.1:3001/ on your computer and sign in.
+   Connections tab auto-refreshes every 10 seconds; Refresh also works.
+   A successful matched pair should add 2 browser attempts and 2 connected
+   outcomes, 1 pair with both browsers reporting connected. Normal Stop
+   removes active counts. An early skip may count as ended before result,
+   not a setup failure. Test another network if available; a failure is
+   possible without TURN. The app retains its existing 20-second setup
+   timeout and 8-second transient disconnect grace period.
+
+5. Statistics scope:
+   In-memory aggregates reset on Node restart. Server counts actual
+   server-created matches; connected/failed/recovery reports are from
+   browsers and can be missing or manipulated. Setup time is measured
+   from match creation to the received connected event. Success rate
+   is connected/(connected+initial failed); not the percentage of all
+   matches with confirmed playback. Pending/early-ended attempts are
+   excluded. Lost connections after setup are separate. A signaling
+   disconnect may prevent telemetry delivery. Per-session and global
+   rate limits apply to the new event, scoped to current matches.
+   No raw IP, SDP, candidate, media, user agent, or chat content is
+   collected by the connection statistics module. Active match and
+   socket identifiers are kept only while the match exists, never shown
+   in the aggregate dashboard. No database writes from this module.
+   Cloudflare STUN receives connection information; direct WebRTC may
+   disclose users' IP addresses to each other. Privacy and live media
+   consent copy reflect this. No TURN means no provider relay charges,
+   but no guaranteed connectivity.
+
+6. Tests use simulated media/socket/database dependencies and real local
+   admin HTTP requests, not actual Windows/iPhone/ngrok or Cloudflare
+   network traffic. Test on your devices before committing or deploying.
+   Keep it private until proper age assurance, moderation and security
+   review are implemented.

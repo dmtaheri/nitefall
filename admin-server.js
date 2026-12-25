@@ -75,6 +75,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             const session=validSession(req);
             if(!session)return json(res,401,{error:'Administrator login required.'});
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
+            if(req.method==='GET'&&route==='/api/connections')return json(res,200,await store.connections());
             if(req.method==='GET'&&route==='/api/security')return json(res,200,await store.security());
             if(req.method==='GET'&&route==='/api/overview')return json(res,200,await store.overview());
             if(req.method==='GET'&&/^\/api\/analytics\?days=(7|30)$/.test(route))return json(res,200,await store.analytics(Number(route.split('=')[1])));
