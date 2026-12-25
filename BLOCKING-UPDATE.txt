@@ -1,0 +1,60 @@
+Nitefall - Persistent session blocking (private test)
+
+Based on the working Reporting update. Replaces server.js, matchmaking.js,
+public/js/app.js and tests/report-ui.cjs; adds blocks.js, block-setup.sql,
+tests/blocking.cjs and this guide. Existing sessions.js, socket-client.js,
+ngrok hostname, STUN and network availability fix remain unchanged.
+No new npm packages.
+
+Stop Node and ngrok. Extract the ZIP into your project. In pgAdmin open
+the nitefall database as postgres, then open and execute block-setup.sql
+in Query Tool before starting the new server.
+
+Run:
+  node tests/blocking.cjs
+  node tests/reporting.cjs
+  node tests/report-ui.cjs
+
+Intentional mock failure messages are expected. Start:
+  $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+  node "--env-file=$envFile" server.js
+
+Expected: "PostgreSQL session storage connected" and "Persistent blocks loaded".
+Hard-refresh all test browsers. Match two separate existing sessions and
+click Report. This ends the conversation immediately as before. Within two
+minutes, either click Block only or select a report reason and leave the
+block checkbox checked. Uncheck it to report without blocking.
+
+Block-only does not insert a report. Report and block persist independently;
+the UI distinguishes partial success or unconfirmed actions. Both use
+verified recent match membership, not IDs supplied by the client.
+
+The database stores the two pseudonymous session IDs and creation time.
+The single private Node process loads persisted blocks before starting and
+checks both sides in matchmaking; new blocks update its in-memory index
+after DB success. Pending writes temporarily exclude the pair. A block also
+ends any other active matches between those two sessions. Restart-required
+admin changes to the blocks table are intentionally not exposed to public
+users; a future multi-process deployment needs a shared consistent index.
+
+Refresh both devices without clearing cookies, press Start again and they
+should not match. Restart Node with the env file, refresh both, and repeat.
+Test a third eligible session to verify unrelated guests can still match.
+
+Inspect as postgres in pgAdmin:
+  SELECT blocker_session_id, blocked_session_id, created_at
+  FROM nitefall.blocks ORDER BY created_at DESC;
+
+For a chosen test block ONLY, you may later delete the precise row as
+postgres and restart Node to reload the cache (do not clear real blocks).
+No user-facing unblock feature yet.
+
+Blocks survive refresh and restart while the existing sessions remain
+valid. They are not a permanent ban or verified identity; a visitor who
+clears cookies or gets a new seven-day session can evade them. The session
+expiry/deletion and enforceable bans, global moderation, report handling,
+age assurance and public security work remain unfinished.
+
+Tests exercise simulated DB state and browser behavior, not real PostgreSQL
+or physical browsers. Verify on your local development instance before
+committing. Keep ngrok password-protected and private with trusted adults.

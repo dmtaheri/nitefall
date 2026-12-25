@@ -30,6 +30,20 @@ function markReportTargetEnded(socketId, matchId) {
     if (row && row.until === Infinity) row.until = Date.now() + REPORT_WINDOW_MS;
 }
 
+function endBlockedPair(io, a, b) {
+    for (const [id, match] of partners) {
+        const own = sessionId(io.of('/').sockets.get(id));
+        const other = sessionId(io.of('/').sockets.get(match.peer));
+        if (!((own === a && other === b) || (own === b && other === a))) continue;
+        markReportTargetEnded(id, match.matchId);
+        markReportTargetEnded(match.peer, match.matchId);
+        partners.delete(id);
+        partners.delete(match.peer);
+        // Do not tell either participant who requested a block.
+        io.to(id).emit('match:ended', { matchId: match.matchId });
+        io.to(match.peer).emit('match:ended', { matchId: match.matchId });
+    }
+}
 function distanceMiles(a, b) {
     const rad = Math.PI / 180;
     const x = Math.sin((b.lat - a.lat) * rad / 2) ** 2 +
@@ -50,7 +64,7 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool) {
+function registerMatchmaking(io, socket, pool, blocks) {
     function leave() {
         waiting.delete(socket.id);
         const match = partners.get(socket.id);
@@ -90,7 +104,9 @@ function registerMatchmaking(io, socket, pool) {
                 lastPartner.get(socket.id) === id) continue;
             const otherSocket = io.of('/').sockets.get(id);
             const ownSession = sessionId(socket);
-            if (ownSession && ownSession === sessionId(otherSocket)) continue;
+            const otherSession = sessionId(otherSocket);
+            if (ownSession && ownSession === otherSession) continue;
+            if (blocks?.isBlocked(ownSession, otherSession)) continue;
             const distance = distanceMiles(user, other);
             if (distance > user.radius || distance > other.radius) continue;
 
@@ -169,47 +185,79 @@ function registerMatchmaking(io, socket, pool) {
         respond({ status: 'relayed' });
     });
 
-    // The client supplies only the match reference and a fixed reason.
-    // Never accept target IDs or evidence from the client.
-    let reportWindow = 0, reportCount = 0;
-    socket.on('report:submit', async (data, reply) => {
-        const respond = typeof reply === 'function' ? reply : () => {};
-        if (!data || typeof data.matchId !== 'string' ||
-            typeof data.reason !== 'string' || !REPORT_REASONS.has(data.reason))
-            return respond({ status: 'invalid-report' });
+    // Both actions identify the target from the server's verified match history.
+    // The browser never needs the other person's session identifier.
+    let safetyWindow = 0, safetyCount = 0;
+    function safetyTarget(data) {
+        if (!data || typeof data.matchId !== 'string') return { status: 'invalid-report' };
         const target = reportTargets.get(socket.id)?.get(data.matchId);
         if (!target || target.until <= Date.now() || target.reporter !== sessionId(socket))
-            return respond({ status: 'match-expired' });
-        if (target.reported === target.reporter) return respond({ status: 'invalid-report' });
-        if (target.pending) return respond({ status: 'pending' });
+            return { status: 'match-expired' };
+        if (target.reported === target.reporter) return { status: 'invalid-report' };
+        if (target.pending) return { status: 'pending' };
         const now = Date.now();
-        if (now - reportWindow >= 60000) { reportWindow = now; reportCount = 0; }
-        if (reportCount >= 6) return respond({ status: 'rate-limited' });
-        reportCount++;
+        if (now - safetyWindow >= 60000) { safetyWindow = now; safetyCount = 0; }
+        if (safetyCount >= 6) return { status: 'rate-limited' };
+        safetyCount++;
+        return { target };
+    }
+    function endTargetMatch(matchId) {
+        if (partners.get(socket.id)?.matchId === matchId) {
+            leave();
+            socket.emit('match:ended', { matchId, reason: 'report' });
+        }
+    }
+    async function persistBlock(target) {
+        if (!blocks) return 'unavailable';
+        try {
+            await blocks.block(target.reporter, target.reported);
+            endBlockedPair(io, target.reporter, target.reported);
+            return 'blocked';
+        } catch (err) {
+            console.error('Block storage failed:', err.code || 'database-error');
+            return 'unavailable';
+        }
+    }
+    socket.on('block:submit', async (data, reply) => {
+        const respond = typeof reply === 'function' ? reply : () => {};
+        const result = safetyTarget(data);
+        if (!result.target) return respond({ status: result.status });
+        const target = result.target;
+        target.pending = true;
+        try {
+            endTargetMatch(data.matchId);
+            return respond({ status: await persistBlock(target) });
+        } finally { target.pending = false; }
+    });
+    socket.on('report:submit', async (data, reply) => {
+        const respond = typeof reply === 'function' ? reply : () => {};
+        if (!data || typeof data.reason !== 'string' || !REPORT_REASONS.has(data.reason) ||
+            (data.block !== undefined && typeof data.block !== 'boolean'))
+            return respond({ status: 'invalid-report' });
+        const result = safetyTarget(data);
+        if (!result.target) return respond({ status: result.status });
+        const target = result.target;
         if (!pool) return respond({ status: 'unavailable' });
         target.pending = true;
-        // Stop only the reported match; never a newer match.
-        if (partners.get(socket.id)?.matchId === data.matchId) {
-            leave();
-            socket.emit('match:ended', { matchId: data.matchId, reason: 'report' });
-        }
         const reportId = randomUUID();
+        let blockStatus = 'not-requested';
         try {
+            endTargetMatch(data.matchId);
+            // Independent persistence: a block can succeed even when reporting fails.
+            // Report success must not be displayed as block success, or vice versa.
+            if (data.block === true) blockStatus = await persistBlock(target);
             await pool.query(
                 'INSERT INTO nitefall.reports (id, match_id, reporter_session_id, reported_session_id, reason) VALUES ($1, $2, $3, $4, $5)',
                 [reportId, data.matchId, target.reporter, target.reported, data.reason]
             );
-            respond({ status: 'reported', reportId });
+            respond({ status: 'reported', reportId, blockStatus });
         } catch (err) {
-            // Unique (match_id, reporter_session_id): safe retry after a lost ack.
-            if (err.code === '23505') respond({ status: 'already-reported' });
+            if (err.code === '23505') respond({ status: 'already-reported', blockStatus });
             else {
                 console.error('Report storage failed:', err.code || 'database-error');
-                respond({ status: 'unavailable' });
+                respond({ status: 'unavailable', blockStatus });
             }
-        } finally {
-            target.pending = false;
-        }
+        } finally { target.pending = false; }
     });
 
     socket.on('queue:leave', leave);

@@ -750,3 +750,26 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 dialog[open]{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;overscroll-behavior:contain}
 @supports not (selector(:modal)){dialog[open]{position:fixed;inset:0;margin:auto;z-index:10000;box-shadow:0 0 0 100vmax rgba(12,18,28,.65)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* Report and block checkbox layout */
+#live-report-form .check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 14px 0;
+    font-size: 14px;
+    line-height: 1.4;
+}
+
+#live-report-form .check input[type="checkbox"] {
+    width: 18px;
+    min-width: 18px;
+    max-width: 18px;
+    height: 18px;
+    flex: 0 0 18px;
+    padding: 0;
+    margin: 0;
+    accent-color: #7063d5;
+}
+

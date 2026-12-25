@@ -7,6 +7,7 @@ const { Server } = require('socket.io');
 const { Pool } = require('pg');
 const { allowedSocketRequest, installSessions } = require('./sessions');
 const registerMatchmaking = require('./matchmaking');
+const { createBlockStore } = require('./blocks');
 
 const PORT = 3000;
 
@@ -27,6 +28,7 @@ const pool = new Pool({
 });
 pool.on('error', err => console.error('Database connection error:', err.code || 'database-error'));
 
+const blocks = createBlockStore(pool);
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -61,7 +63,7 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
-    registerMatchmaking(io, socket, pool);
+    registerMatchmaking(io, socket, pool, blocks);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
     }, remaining);
@@ -82,8 +84,16 @@ async function start() {
     );
     if (!reportCheck.rows[0]?.ready)
         throw Object.assign(new Error('Report schema or privileges missing'), { code: 'REPORTS_SCHEMA_REQUIRED' });
+    const blockCheck = await pool.query(
+        "SELECT has_column_privilege('nitefall.blocks', 'blocker_session_id', 'INSERT') " +
+        "AND has_column_privilege('nitefall.blocks', 'blocked_session_id', 'INSERT') AS ready"
+    );
+    if (!blockCheck.rows[0]?.ready)
+        throw Object.assign(new Error('Block schema or privileges missing'), { code: 'BLOCKS_SCHEMA_REQUIRED' });
+    await blocks.load();
     server.listen(PORT, '127.0.0.1', () => {
         console.log('PostgreSQL session storage connected');
+        console.log('Persistent blocks loaded');
         console.log(`Nitefall running at http://localhost:${PORT}`);
     });
 }
