@@ -23,7 +23,7 @@ async function main(){
  try{
   admin=await connect('postgres','postgres',password);
   const {rows:[identity]}=await admin.query("SELECT current_database() AS db,current_user AS role,inet_server_port() AS port,current_setting('server_version_num')::int AS version");
-  assert.equal(identity.db,'postgres');assert.equal(identity.role,'postgres');assert.equal(identity.port,port);assert.ok(identity.version>=160000&&identity.version<190000,'Use PostgreSQL 16, 17 or 18');
+  assert.equal(identity.db,'postgres');assert.equal(identity.role,'postgres');assert.equal(identity.port,port);assert.ok(identity.version>=160000&&identity.version<200000,'Use PostgreSQL 16, 17, 18 or 19');
   const {rows:databases}=await admin.query('SELECT datname FROM pg_database ORDER BY datname');
   assert.deepEqual(databases.map(r=>r.datname),['postgres','template0','template1'],'Refusing a nonempty cluster');
   assert.equal((await admin.query("SELECT count(*)::int AS n FROM pg_roles WHERE rolname LIKE 'nitefall%'")).rows[0].n,0);

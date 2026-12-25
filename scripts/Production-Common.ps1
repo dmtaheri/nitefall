@@ -11,12 +11,12 @@ function Get-ProductionPgBin([string]$PgBin = '') {
         $pgRoot = Join-Path $env:ProgramFiles 'PostgreSQL'
         if (Test-Path -LiteralPath $pgRoot) {
             $candidate = Get-ChildItem -LiteralPath $pgRoot -Directory |
-                Where-Object { $_.Name -match '^(16|17|18)(\.\d+)*$' -and (Test-Path (Join-Path $_.FullName 'bin\initdb.exe')) -and (Test-Path (Join-Path $_.FullName 'bin\pg_ctl.exe')) } |
+                Where-Object { $_.Name -match '^(16|17|18|19)(\.\d+)*$' -and (Test-Path (Join-Path $_.FullName 'bin\initdb.exe')) -and (Test-Path (Join-Path $_.FullName 'bin\pg_ctl.exe')) } |
                 Sort-Object { [version]($_.Name + $(if ($_.Name -notmatch '\.') { '.0' })) } -Descending | Select-Object -First 1
             if ($candidate) { $PgBin = Join-Path $candidate.FullName 'bin' }
         }
     }
-    if (-not $PgBin) { throw 'PostgreSQL 16-18 tools not found; supply -PgBin with the installed bin folder.' }
+    if (-not $PgBin) { throw 'PostgreSQL 16-19 tools not found; supply -PgBin with the installed bin folder.' }
     $resolved = (Resolve-Path -LiteralPath $PgBin).Path
     foreach ($name in @('initdb.exe','pg_ctl.exe','postgres.exe')) {
         if (-not (Test-Path -LiteralPath (Join-Path $resolved $name) -PathType Leaf)) { throw "Missing PostgreSQL tool: $name" }
