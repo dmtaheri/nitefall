@@ -44,7 +44,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
                 reports:reports.rows,sessions:sessions.rows.map(s=>({...s,online:online.has(s.id),locationSource:live.locationSources?.[s.id]||null})),bans:bans.rows,actions:actions.rows};
         },
         async ban(data){
-            if(!uuid(data?.sessionId)||!reasons.has(data.reason)||!durations.has(data.duration))throw problem(400,'Choose a valid session, reason and duration.');
+            if(!uuid(data?.sessionId)||Object.keys(data).length!==3||!reasons.has(data.reason)||!durations.has(data.duration))throw problem(400,'Choose a valid session, reason and duration.');
             return transaction(async c=>{
                 const days=data.duration==='indefinite'?null:Number(data.duration);
                 const result=await c.query(
@@ -60,7 +60,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
             });
         },
         async lift(data){
-            if(!uuid(data?.sessionId))throw problem(400,'Choose a valid session.');
+            if(!uuid(data?.sessionId)||Object.keys(data).length!==1)throw problem(400,'Choose a valid session.');
             return transaction(async c=>{
                 const result=await c.query('UPDATE nitefall.bans SET lifted_at=NOW() WHERE session_id=$1 AND '+active+' RETURNING session_id',[data.sessionId]);
                 if(!result.rows.length)throw problem(409,'No active ban remains.');
@@ -69,7 +69,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
             });
         },
         async review(data){
-            if(!uuid(data?.reportId)||!statuses.has(data.status))throw problem(400,'Choose a valid report and status.');
+            if(!uuid(data?.reportId)||Object.keys(data).length!==2||!statuses.has(data.status))throw problem(400,'Choose a valid report and status.');
             return transaction(async c=>{
                 const result=await c.query("UPDATE nitefall.reports SET status=$2,reviewed_at=CASE WHEN $2='pending' THEN NULL ELSE NOW() END WHERE id=$1 AND status<>$2 RETURNING id,reported_session_id",
                     [data.reportId,data.status]);

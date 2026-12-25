@@ -23,7 +23,7 @@ function requestContext(req) {
 // and cross-origin requests that do carry Origin must match the allowed host.
 function allowedSocketRequest(req) {
     const ctx = requestContext(req);
-    return Boolean(ctx && (req.headers.origin === undefined || req.headers.origin === ctx.origin));
+    return Boolean(ctx && !['cross-site','same-site'].includes(req.headers['sec-fetch-site']) && (req.headers.origin === undefined || req.headers.origin === ctx.origin));
 }
 
 function tokenFromCookie(header, name) {
@@ -84,7 +84,7 @@ function installSessions(app, io, pool, bans, limits) {
             return res.status(413).json({error:'body-not-accepted'});
         }
         // Strict same-origin POST; never mint sessions via a cross-site request.
-        if (!ctx || req.headers.origin !== ctx.origin) {
+        if (!ctx || !allowedSocketRequest(req) || req.headers.origin !== ctx.origin) {
             limits?.record('sessionRequest','origin-rejected');
             return res.status(403).json({ error: 'origin-not-allowed' });
         }

@@ -25,3 +25,19 @@ app-before-*.js
 # Operating system files
 .DS_Store
 Thumbs.db
+
+# Nitefall private local data (security hardening)
+node_modules/
+.env
+.env.*
+*.env
+*.dump
+*.dump.partial
+*.dump.sha256
+*.dump.sha256.partial
+credential.xml
+Nitefall-Secrets/
+Nitefall-Backups/
+*.pem
+*.key
+*.log

@@ -1,0 +1,63 @@
+Nitefall backend security hardening (private test)
+================================================
+No new packages, SQL migrations, secrets or public UI changes.
+
+Stop Node; commit your previous updates. Extract over the existing project.
+Run:
+  node apply-security-gitignore.cjs
+  node tests/security-hardening.cjs
+  node tests/sessions.cjs
+  node tests/admin.cjs
+  node tests/rate-limits.cjs
+
+Start the existing server with the external secrets file as usual. In another
+PowerShell window, cd to the project and run:
+  node tests/security-live.cjs
+  npm.cmd audit --omit=dev
+Review any audit result; do not blindly use npm audit fix --force.
+Check Git does not already track imported data/secrets; .gitignore only
+prevents NEW tracking. Never commit database dumps, secrets or logs.
+
+Browser test: hard refresh localhost and the existing password-protected
+ngrok URL. Verify the page, camera/mic, location (manual, GPS, IP lookup),
+private test matching, text, Next/Stop/Report and admin login/logout.
+In DevTools Console, look for unexpected Content Security Policy errors.
+Test iPhone Safari separately, since the cloud cannot run your real devices.
+The login on port 3001 remains direct loopback only; never tunnel it.
+
+Implemented:
+- Public Content-Security-Policy: same-origin scripts only (no inline JS or
+  eval); no external frames/objects; exact current WebSocket origin;
+  same-origin media, data icons/manifest. Existing inline styling is allowed
+  intentionally, so CSS appearance does not change. Live IP lookup is
+  server-side; offline file-based demonstration uses its previous workflow.
+- Clickjacking mitigation, MIME sniffing protection, restrictive referrer,
+  private no-store/noindex headers, same-origin resources, permission policy
+  (camera, microphone, GPS available to the app only), 1-day HSTS on the
+  known HTTPS tunnel only; not on localhost or the HTTP admin.
+- Express signature removed; generic errors, dotfile deny, public path
+  isolation, HTTP header/request timeouts and body/method constraints.
+- Exact public host, API origin and fetch-site checks (normal external links
+  to the site still work). Every Engine.IO polling/upgrade request is
+  validated, not only the handshake. Socket.IO client JS bundle is served
+  by Socket.IO itself; document policy is enforced by the browser.
+- Authenticated socket event allowlist and shape validation, high emergency
+  ceiling 600 packets per socket per 10 seconds; malformed burst closes
+  socket. Existing Next/action quotas unchanged. No chat/SDP/ICE logging.
+  Session expiry checked on events; revoked/expired connected sessions
+  rechecked in the existing ~3-second restriction poll.
+- Admin: rejects forwarded/proxy headers, strict local host/origin,
+  flat JSON payload bounds (8 KiB), no compressed bodies, exact operation
+  fields and previous password/login/CSRF protections. Password still
+  comes from external env file. Public site does not expose admin assets.
+- No IP storage, fingerprint, SMS, new account or tracking introduced.
+
+Limitations: source and mock/loopback tests passed in development; actual
+Express/Socket.IO/PostgreSQL/ngrok and phone browser testing must be done on
+your computer. CSP is defense in depth, not a guarantee against XSS.
+Anonymous sessions remain replaceable; WebRTC direct peers can expose IPs.
+Single-process limits are not DDoS protection. Keep this a closed test,
+behind authenticated ngrok, until production security/safety review.
+For future public deployment revise allowed hosts, HTTPS/cookies/proxy
+trust, CSP, origin policy, HSTS and noindex intentionally. Do not remove
+the CSP just to fix a console warning; inspect the blocked resource.

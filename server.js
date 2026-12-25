@@ -5,7 +5,7 @@ const path = require('path');
 const http = require('http');
 const { Server } = require('socket.io');
 const { Pool } = require('pg');
-const { allowedSocketRequest, installSessions } = require('./sessions');
+const { installSessions } = require('./sessions');
 const registerMatchmaking = require('./matchmaking');
 const { createBlockStore } = require('./blocks');
 const { createBanStore, enforceBans } = require('./bans');
@@ -14,6 +14,7 @@ const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
 const { createFridaySchedule } = require('./friday-schedule');
 const { createDatabaseCleanup } = require('./database-cleanup');
+const { publicRequest,transportAllowed,attachEngineSecurity,attachPacketSecurity,revalidateConnectedSessions,genericHttpError }=require('./security');
 const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
@@ -44,21 +45,27 @@ const blocks = createBlockStore(pool);
 const bans = createBanStore(pool);
 const cleanup = createDatabaseCleanup(pool, blocks);
 const app = express();
-const server = http.createServer(app);
+app.disable('x-powered-by');
+app.set('trust proxy',false);
+const server = http.createServer({maxHeaderSize:16384,requestTimeout:20000,headersTimeout:10000},app);
+server.maxHeadersCount=80;
+server.keepAliveTimeout=5000;
 const limits=createRateLimits();
 const connections=createConnectionStats();
 const schedule=createFridaySchedule();
 const locations=createLocationService({limits});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
+    perMessageDeflate:false,
     allowRequest: (req, callback) => {
-        if(!allowedSocketRequest(req)){limits.record('handshake','origin-rejected');return callback(null,false)}
+        if(!transportAllowed(req)){limits.record('handshake','origin-rejected');return callback(null,false)}
         const budget=limits.take('handshake');
         if(!budget.allowed)return callback(null,false);
         if(io.engine.clientsCount>=200){limits.record('handshake','capacity');return callback(null,false)}
         return callback(null,true);
     }
 });
+attachEngineSecurity(io,limits);
 // Transport errors can be opaque across polling/WebSocket. Count only a
 // confirmed oversized WebSocket error, never guess from generic disconnects.
 io.engine.on('connection',conn=>{
@@ -67,6 +74,8 @@ io.engine.on('connection',conn=>{
     });
 });
 
+// Apply header/origin/method/body restrictions before any public route.
+app.use((req,res,next)=>publicRequest(req,res,next,limits));
 // Bound Express traffic independently of Engine.IO polling/WebSocket traffic.
 app.use((req,res,next)=>{
     const budget=limits.take('http');
@@ -78,7 +87,7 @@ app.use((req,res,next)=>{
 installSessions(app, io, pool, bans, limits);
 
 // Serve only public frontend files; credentials never reside in public.
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'),{dotfiles:'deny',redirect:false,index:'index.html',cacheControl:false}));
 
 app.get('/api/location/cities', (req,res)=>res.json({cities}));
 
@@ -101,6 +110,9 @@ app.get('/api/health', async (req, res) => {
     });
 });
 
+app.use((req,res)=>res.status(404).json({error:'not-found'}));
+app.use(genericHttpError);
+
 let lastScheduleKey='',lastSchedulePush=0;
 function publishSchedule(force=false){
     const state=schedule.snapshot();
@@ -121,6 +133,7 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
+    attachPacketSecurity(socket,limits);
     locations.attach(socket);
     registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections, schedule);
     socket.emit('session:schedule',schedule.snapshot());
@@ -197,8 +210,9 @@ async function start() {
         try {
             await bans.refresh();
             enforceBans(io, bans);
+            await revalidateConnectedSessions(io,pool);
         } catch (err) {
-            console.error('Ban enforcement unavailable:', err.code || 'database-error');
+            console.error('Ban/session enforcement unavailable:', err.code || 'database-error');
             // Fail closed: no new matching while the restriction store is unavailable.
             io.disconnectSockets(true);
         } finally { polling = false; }
@@ -231,6 +245,7 @@ async function start() {
         console.log('Session ban enforcement active');
         console.log('Backend analytics collection active');
         console.log('Backend rate limiting active');
+        console.log('Backend security hardening active: CSP, request guards, socket validation, session revalidation');
         console.log('Backend location validation active');
         console.log('STUN-only connection diagnostics active (no TURN)');
         console.log('Friday scheduling active: 8–10 PM Eastern; private override off');
