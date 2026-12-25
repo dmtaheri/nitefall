@@ -1,0 +1,16 @@
+Nitefall — Friday announcement (option 4)
+Install after STUN update. Frontend only. Only public/js/app.js and
+public/css/styles.css are edited in place. No DB or backend changes.
+
+From your project folder:
+  cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+  Expand-Archive -Path "$HOME\Downloads\Nitefall-Friday-Card-Update.zip" -DestinationPath . -Force
+  node apply-friday-card.cjs
+  node tests/friday-card.cjs
+
+The script is safe to rerun and preserves existing CSS and local edits
+elsewhere in app.js. Refresh the browser (Ctrl+F5 on Windows).
+On iPhone reload the page; verify no clipping and the button is tappable.
+The text reminder is still simulated, and Friday scheduling is still the
+existing client-side countdown. During the session the button becomes
+Join Friday session and the countdown says Ends in.

@@ -823,3 +823,113 @@ dialog[open]{max-height:calc(100vh - 24px);max-height:calc(100dvh - 24px);overfl
   }
 }
 
+
+
+/* Nitefall Friday announcement v1 */
+.app-shell #friday.studio-event{
+ box-sizing:border-box;
+ width: min(100%, 380px);
+ max-width:100%;
+ padding:18px 24px 16px;
+ gap:9px;
+ border:1px solid #7767bc;
+ border-radius:12px;
+ background:#302e50;
+ text-align:center;
+ margin:0 auto;
+}
+.app-shell #friday .studio-event-status{
+ font-size:17px;font-weight:750;color:#c4b8ff;line-height:1.25
+}
+.app-shell #friday .studio-event-hours{
+ color:#fff;font:750 clamp(27px,3vw,36px)/1.12 Arial,sans-serif;
+ letter-spacing:-.4px
+}
+.app-shell #friday .studio-event-date{
+ gap:6px;font-size:14px;color:#d6d9e6;line-height:1.3
+}
+.app-shell #friday .studio-event-date strong{font-weight:600}
+.app-shell #friday .studio-event-date span{color:#c5c3db}
+.app-shell #friday .studio-event-count strong{
+ color:#fff;font-size:clamp(19px,1.9vw,24px);font-weight:750;line-height:1.25;
+}
+.app-shell #friday .studio-rsvp{
+ width:100%;min-height:54px;margin:3px 0 0;padding:10px 12px;
+ font-size:16px;font-weight:750;border-radius:7px;
+ background:#7867df;border-color:#9588f2;color:#fff;white-space:normal;
+}
+.app-shell #friday .studio-rsvp:hover{background:#6957d1;border-color:#a59afb}
+.app-shell #friday .studio-event-note{
+ color:#c5c7dc;font-size:12px;line-height:1.3
+}
+@media(max-width:620px),(max-height:730px){
+ .app-shell #friday.studio-event{padding:12px 15px 11px;gap:5px;max-width:360px}
+ .app-shell #friday .studio-event-hours{font-size:27px}
+ .app-shell #friday .studio-event-status{font-size:15px}
+ .app-shell #friday .studio-event-date{font-size:13px}
+ .app-shell #friday .studio-event-count strong{font-size:18px}
+ .app-shell #friday .studio-rsvp{min-height:46px;font-size:15px;padding:8px 9px}
+ .app-shell #friday .studio-event-note{font-size:11px}
+}
+@media(min-width:621px) and (max-height:640px){
+ .app-shell .studio-home .studio-center{padding:21px 12px 20px}
+ .app-shell .studio-home .studio-wordmark{font-size:clamp(38px,5.6vw,62px)}
+ .app-shell .studio-home .studio-center h1.studio-landing-title{margin:8px 0 2px}
+ .app-shell .studio-home .studio-center .studio-launch-details{margin:0 auto 9px}
+ .app-shell #friday.studio-event{padding:9px 13px;gap:4px}
+ .app-shell #friday .studio-event-hours{font-size:24px}
+ .app-shell #friday .studio-event-date{font-size:12px}
+ .app-shell #friday .studio-event-count strong{font-size:17px}
+ .app-shell #friday .studio-rsvp{min-height:44px}
+}
+
+/* Nitefall Friday announcement proportions v2 */
+/* Landing only; preserve video layout, colors, countdown and controls. */
+.app-shell .studio-home .studio-center .studio-landing-title,
+.app-shell .studio-home .studio-center .studio-launch-details,
+.app-shell #friday.studio-event,
+.app-shell #friday .studio-event-hours,
+.app-shell #friday .studio-event-count strong,
+.app-shell #friday .studio-rsvp{
+ font-family:"Segoe UI",system-ui,-apple-system,BlinkMacSystemFont,Arial,sans-serif;
+ letter-spacing:normal
+}
+.app-shell #friday.studio-event{
+ width:min(100%,350px);
+ padding:19px 20px 18px;
+ gap:8px
+}
+.app-shell #friday .studio-event-status{font-size:18px;font-weight:650}
+.app-shell #friday .studio-event-hours{font-size:30px;font-weight:700;line-height:1.16}
+.app-shell #friday .studio-event-date{font-size:15px;font-weight:400}
+.app-shell #friday .studio-event-date strong{font-weight:500}
+.app-shell #friday .studio-event-count strong{font-size:23px;font-weight:700;line-height:1.25}
+.app-shell #friday .studio-rsvp{min-height:56px;font-size:16px;font-weight:650}
+.app-shell #friday .studio-event-note{font-size:12px;font-weight:400}
+@media(min-width:621px) and (min-height:731px){
+ .app-shell .studio-home .studio-center{padding:25px 16px 26px}
+ .app-shell .studio-home .studio-wordmark{font-size:clamp(56px,min(10.4vw,17vh),148px)}
+ .app-shell .studio-home .studio-center h1.studio-landing-title{font-size:16px;margin:24px 0 8px}
+ .app-shell .studio-home .studio-center .studio-launch-details{font-size:16px;margin:0 auto 26px}
+}
+@media(max-width:620px){
+ .app-shell .studio-home .studio-wordmark{font-size:clamp(46px,17vw,88px)}
+ .app-shell .studio-home .studio-center h1.studio-landing-title{font-size:15px;margin:15px 0 4px}
+ .app-shell .studio-home .studio-center .studio-launch-details{font-size:15px;margin:0 auto 17px}
+ .app-shell #friday.studio-event{padding:14px 16px;gap:6px}
+ .app-shell #friday .studio-event-status{font-size:16px}
+ .app-shell #friday .studio-event-hours{font-size:27px}
+ .app-shell #friday .studio-event-date{font-size:13px}
+ .app-shell #friday .studio-event-count strong{font-size:20px}
+ .app-shell #friday .studio-rsvp{min-height:50px;font-size:15px}
+ .app-shell #friday .studio-event-note{font-size:11px}
+}
+@media(min-width:621px) and (max-height:730px){
+ .app-shell #friday.studio-event{padding:10px 15px;gap:5px}
+ .app-shell #friday .studio-event-status{font-size:15px}
+ .app-shell #friday .studio-event-hours{font-size:25px}
+ .app-shell #friday .studio-event-date{font-size:13px}
+ .app-shell #friday .studio-event-count strong{font-size:18px}
+ .app-shell #friday .studio-rsvp{min-height:46px;font-size:14px}
+ .app-shell #friday .studio-event-note{font-size:11px}
+}

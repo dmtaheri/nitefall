@@ -1,0 +1,45 @@
+'use strict';
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const source=fs.readFileSync(require('node:path').join(__dirname,'../public/js/app.js'),'utf8');
+const css=fs.readFileSync(require('node:path').join(__dirname,'../public/css/styles.css'),'utf8');
+let now=Date.parse('2026-12-25T17:51:00Z');
+class Clock extends Date{static now(){return now}}
+const elements=new Map();
+for(const id of ['event-status','event-count-label','event-count','event-date','event-cta','event-disclaimer']){
+ elements.set('#'+id,{hidden:true,textContent:'',innerHTML:'',setAttribute(k,v){this[k]=v}});
+}
+const ctx={Date:Clock,Intl,localMatchMode:false,page:'home',eventMode:false,rsvp:null,reminderLast4:'',verifiedOnlineCount:null,$:key=>elements.get(key)||null};
+vm.createContext(ctx);
+const start=source.indexOf('const easternClock='),end=source.indexOf('function fridayAction()',start);
+assert.ok(start>=0&&end>start);
+vm.runInContext(source.slice(start,end),ctx);
+const run=s=>vm.runInContext(s,ctx),get=id=>elements.get('#'+id);
+let panel=run('eventBanner()');
+assert.match(panel,/Friday night\./);
+assert.match(panel,/8–10 PM ET/);
+assert.match(panel,/December 25/);
+assert.match(panel,/Starts in/);
+assert.match(panel,/Text me a reminder/);
+assert.match(panel,/7 hours, 9 minutes/);
+run('refreshEvent()');
+assert.equal(get('event-status').hidden,false);
+assert.equal(get('event-date').textContent,'December 25');
+assert.equal(get('event-count-label').textContent,'Starts in');
+assert.equal(get('event-cta').textContent,'Text me a reminder');
+run("rsvp=reminderEvent().start;reminderLast4='1234';refreshEvent()");
+assert.equal(get('event-cta').textContent,'View text reminder');
+assert.equal(get('event-disclaimer').textContent,'Demo reminder saved · No SMS sent');
+now=Date.parse('2026-12-26T01:01:00Z');
+run('refreshEvent()');
+assert.equal(get('event-cta').textContent,'Join Friday session');
+assert.equal(get('event-count-label').textContent,'Ends in');
+assert.match(get('event-status').innerHTML,/Friday session open · Demo/);
+now=Date.parse('2026-12-26T03:01:00Z');
+run('refreshEvent()');
+assert.equal(get('event-date').textContent,'January 1');
+assert.equal(get('event-cta').textContent,'Text me a reminder');
+assert.equal(get('event-count-label').textContent,'Starts in');
+assert.match(css,/Nitefall Friday announcement v1/);
+assert.match(css,/width:100%;min-height:54px/);
+assert.match(css,/@media\(max-width:620px\),\(max-height:730px\)/);
+console.log('PASS: Friday announcement, responsive style rules, countdown, saved reminder, opening and closing rollover.');

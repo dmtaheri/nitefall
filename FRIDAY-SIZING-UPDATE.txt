@@ -1,0 +1,12 @@
+Nitefall: Friday card sizing and type refinement
+Requires existing Friday Card update. CSS only; no backend or HTML changes.
+
+From your existing project folder:
+  Expand-Archive -Path "$HOME\Downloads\Nitefall-Friday-Sizing-Update.zip" -DestinationPath . -Force
+  node apply-friday-sizing.cjs
+
+Refresh your browser (Ctrl+F5). On tall desktops the logo is larger, the
+card is up to 350px wide, and the button is 56px tall. The purple card,
+heading order and working timer stay as before. Typography uses a
+consistent system sans-serif. Compact sizing remains on shorter screens
+and phones. Check the visual layout at your display size and on iPhone.

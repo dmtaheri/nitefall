@@ -81,13 +81,14 @@ function fridayEvent(now=Date.now()){
 }
 const dateFormatter=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',weekday:'long',month:'long',day:'numeric'});
 function eventDate(ts){return dateFormatter.format(new Date(ts))}
+function eventPanelDate(ts){return eventDate(ts).replace(/^Friday, /,'')}
 function countdown(ms){let t=Math.max(0,Math.ceil(ms/60000)),d=Math.floor(t/1440),h=Math.floor((t%1440)/60),m=t%60;const unit=(n,name)=>n+' '+name+(n===1?'':'s');return [...(d?[unit(d,'day')]:[]),...(d||h?[unit(h,'hour')]:[]),unit(m,'minute')].join(', ')}
 function reminderEvent(now=Date.now()){const next=fridayEvent(now);return now<next.start-600000?next:fridayEvent(next.end+1)}
 function reminderSaved(){return rsvp===reminderEvent().start&&/^\d{4}$/.test(reminderLast4)}
 function onlineCountText(){return Number.isSafeInteger(verifiedOnlineCount)&&verifiedOnlineCount>=0?verifiedOnlineCount.toLocaleString('en-US')+' people nearby':'Online count unavailable · Demo'}
 function eventBanner(){
  const e=fridayEvent(),reserved=reminderSaved();
- return '<section id="friday" class="studio-event" aria-label="Friday night linkup"><div class="studio-event-status" id="event-status" '+(e.open?'':'hidden')+'><span class="event-dot '+(e.open?'live':'')+'"></span>'+(e.open?'Friday session open · Demo':'Next session')+'</div><div class="studio-event-date"><strong id="event-date">'+eventDate(e.start)+'</strong><span>8–10 PM ET</span></div><div class="studio-event-count"><span id="event-count-label" '+(e.open?'':'hidden')+'>Ends in</span><strong id="event-count" role="timer" aria-label="'+(e.open?'Time remaining':'Time until next session')+'">'+countdown((e.open?e.end:e.start)-Date.now())+'</strong></div><button id="event-cta" type="button" class="btn studio-rsvp" data-action="friday-event">'+(e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder')+'</button><span id="event-disclaimer" class="studio-event-note">'+(e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only')+'</span></section>';
+ return '<section id="friday" class="studio-event" aria-label="Friday night linkup"><div class="studio-event-status" id="event-status">'+(e.open?'<span class="event-dot live"></span>Friday session open · Demo':'Friday night.')+'</div><div class="studio-event-hours">8–10 PM ET</div><div class="studio-event-date"><strong id="event-date">'+eventPanelDate(e.start)+'</strong><span aria-hidden="true">·</span><span id="event-count-label">'+(e.open?'Ends in':'Starts in')+'</span></div><div class="studio-event-count"><strong id="event-count" role="timer" aria-label="'+(e.open?'Time remaining':'Time until next session')+'">'+countdown((e.open?e.end:e.start)-Date.now())+'</strong></div><button id="event-cta" type="button" class="btn studio-rsvp" data-action="friday-event">'+(e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder')+'</button><span id="event-disclaimer" class="studio-event-note">'+(e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only')+'</span></section>';
 }
 
 function refreshEvent(){
@@ -97,10 +98,10 @@ function refreshEvent(){
  const wait=$('#queue-wait-detail');if(wait)wait.textContent=queueWaitText();
  const e=fridayEvent(),now=Date.now();
  const status=$('#event-status'),label=$('#event-count-label'),count=$('#event-count'),date=$('#event-date'),cta=$('#event-cta'),disclaimer=$('#event-disclaimer');
- if(status){status.hidden=!e.open;const next=e.open?'Friday session open · Demo':'Next session';if(status.textContent!==next)status.innerHTML='<span class="event-dot '+(e.open?'live':'')+'"></span>'+next;}
- if(label)label.hidden=!e.open;
+ if(status){status.hidden=false;const next=e.open?'Friday session open · Demo':'Friday night.';if(status.textContent!==next)status.innerHTML=(e.open?'<span class="event-dot live"></span>':'')+next;}
+ if(label){label.hidden=false;label.textContent=e.open?'Ends in':'Starts in';}
  if(count){count.textContent=countdown((e.open?e.end:e.start)-now);count.setAttribute('aria-label',(e.open?'Time remaining: ':'Time until next session: ')+count.textContent)}
- if(date)date.textContent=eventDate(e.start);
+ if(date)date.textContent=eventPanelDate(e.start);
  const reserved=reminderSaved();
  if(cta)cta.textContent=e.open?'Join Friday session':reserved?'View text reminder':'Text me a reminder';
  if(disclaimer)disclaimer.textContent=e.open?onlineCountText():reserved?'Demo reminder saved · No SMS sent':'10 min before · SMS demo only';
