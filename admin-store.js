@@ -1,4 +1,5 @@
 'use strict';
+const { readAnalytics } = require('./analytics-read');
 const { randomUUID } = require('node:crypto');
 const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const reasons = new Set(['rule_violation','safety','test','other']);
@@ -19,6 +20,7 @@ function createAdminStore(pool, stats){
             [randomUUID(),action,sessionId,reportId,reason,expiresAt]);
     }
     return {
+        analytics(days){return readAnalytics(pool,days)},
         async overview(){
             const [counts,reports,sessions,bans,actions]=await Promise.all([
                 pool.query("SELECT (SELECT count(id)::int FROM nitefall.reports WHERE status='pending') AS pending_reports, (SELECT count(session_id)::int FROM nitefall.bans WHERE "+active+") AS active_bans"),

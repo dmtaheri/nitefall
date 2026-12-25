@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id);
 let csrf=null, data=null, activeTab='overview', busy=false, refreshBusy=false, generation=0;
 const tabs={
  overview:['Overview','Live moderation and service activity'],
+ analytics:['Analytics','Usage, matchmaking and growth'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
  bans:['Bans','Manage temporary and indefinite session restrictions'],
@@ -38,6 +39,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  $('page-title').textContent=tabs[tab][0];$('page-description').textContent=tabs[tab][1];
  for(const b of document.querySelectorAll('.sidebar [data-tab]'))b.classList.toggle('selected',b.dataset.tab===tab);
  if(data)render();
+ if(tab==='analytics')loadAnalytics();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -72,7 +74,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{const result=await api('overview');if(ticket!==generation)return;data=result;render();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -86,6 +88,44 @@ async function mutate(route,body,success){if(busy)return;busy=true;
 }
 async function lift(row){if(!confirm('Lift the restriction for session '+row.session_id+'?'))return;await mutate('lift',{sessionId:row.session_id},'Ban lifted. The user can check status to reconnect.')}
 async function review(row,status){if(!confirm('Mark report '+row.id+' as '+status+'? This does not issue a ban.'))return;await mutate('review',{reportId:row.id,status},'Report status updated.')}
+let analyticsTicket=0;
+const fmt=v=>v==null?'—':Number(v).toLocaleString();
+function elapsed(v){if(v==null)return '—';return Number(v)<60?v+'s':Math.floor(v/60)+'m '+v%60+'s'}
+function renderAnalytics(result){
+ const s=result.summary,root=$('analytics-metrics');root.replaceChildren();
+ const cards=[
+ ['Active sessions today',fmt(s.today_sessions),'Authenticated sessions'],
+ ['Active sessions · 7 days',fmt(s.weekly_sessions),'Distinct sessions, not people'],
+ ['Unique sessions · selected range',fmt(s.unique_sessions),'Deduplicated within the range'],
+ ['Peak online',fmt(s.peak),'Highest observed concurrent sessions'],
+ ['Conversations matched',fmt(s.matches),'Server-created pairs'],
+ ['Average matched wait',elapsed(s.wait_seconds),'Successful searches only'],
+ ['Match success',s.success==null?'—':s.success+'%','Matched / resolved searches'],
+ ['Left before matching',fmt(s.abandoned),'Cancelled or disconnected searches'],
+ ['Average match duration',elapsed(s.duration_seconds),'Ended server matches only'],
+ ['Friday returns',fmt(s.friday_returns),'Same session on consecutive Fridays'],
+ ['Reports submitted',fmt(s.reports),'All reports · '+fmt(s.reports_per_100)+' per 100 matches on recorded dates'],
+ ['Bans issued',fmt(s.bans),'Dashboard bans · '+fmt(s.bans_per_100)+' per 100 matches on recorded dates']
+ ];
+ for(const [name,value,note] of cards){const a=element('article');a.append(element('span',name),element('strong',value),element('small',note));root.append(a)}
+ const chart=$('analytics-chart');chart.replaceChildren();
+ const max=Math.max(1,...result.daily.map(r=>Number(r.visitors)||0));
+ for(const r of result.daily){const row=element('div',undefined,'analytics-bar');const date=element('span',r.day.slice(5));
+  const meter=element('meter');meter.min=0;meter.max=max;meter.value=r.recorded?Number(r.visitors):0;meter.setAttribute('aria-label',r.day+' active sessions');if(!r.recorded)meter.hidden=true;
+  row.append(date,meter,element('strong',r.recorded?fmt(r.visitors):'—'));chart.append(row);
+ }
+ table('analytics-regions',['Approximate area','Searches'],result.regions.map(r=>[r.region,fmt(r.searches)]));
+ table('analytics-devices',['Device','Session-days'],result.devices.map(r=>[label(r.device),fmt(r.session_days)]));
+ table('analytics-daily',['Date (ET)','Active sessions','Peak online','Matches','Friday returns','Reports','Bans'],result.daily.slice().reverse().map(r=>[r.day,r.recorded?fmt(r.visitors):'—',r.recorded?fmt(r.peak_online):'—',r.recorded?fmt(r.matches):'—',r.recorded?fmt(r.friday_returns):'—',fmt(r.reports),fmt(r.bans)]));
+ $('analytics-status').textContent=s.recorded_days+' of '+result.days+' days recorded · Updated '+new Date(result.timestamp).toLocaleTimeString()+' · Historical estimates may be incomplete after downtime.';
+}
+async function loadAnalytics(){
+ if(!csrf||activeTab!=='analytics')return;
+ const ticket=++analyticsTicket,session=generation,range=$('analytics-range').value;
+ try{const result=await api('analytics?days='+range);if(ticket===analyticsTicket&&session===generation&&activeTab==='analytics')renderAnalytics(result)}
+ catch(e){if(ticket===analyticsTicket&&session===generation)$('analytics-status').textContent='Analytics unavailable. Data may be stale. '+e.message}
+}
+$('analytics-range').addEventListener('change',()=>{$('analytics-status').textContent='Loading selected date range…';loadAnalytics()});
 $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();const submit=e.currentTarget.querySelector('button');submit.disabled=true;$('login-error').textContent='';
  try{const result=await api('login',{password:$('password').value});$('password').value='';showDashboard(result.csrf)}

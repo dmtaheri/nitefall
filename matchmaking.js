@@ -31,13 +31,14 @@ function markReportTargetEnded(socketId, matchId) {
     if (row && row.until === Infinity) row.until = Date.now() + REPORT_WINDOW_MS;
 }
 
-function endBlockedPair(io, a, b) {
+function endBlockedPair(io, a, b, analytics) {
     for (const [id, match] of partners) {
         const own = sessionId(io.of('/').sockets.get(id));
         const other = sessionId(io.of('/').sockets.get(match.peer));
         if (!((own === a && other === b) || (own === b && other === a))) continue;
         markReportTargetEnded(id, match.matchId);
         markReportTargetEnded(match.peer, match.matchId);
+        analytics?.matchEnd(match.matchId);
         partners.delete(id);
         partners.delete(match.peer);
         // Do not tell either participant who requested a block.
@@ -65,9 +66,10 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks, bans) {
+function registerMatchmaking(io, socket, pool, blocks, bans, analytics) {
     function leave(data) {
         const reason = data?.reason;
+        analytics?.searchEnd(socket.id,false);
         waiting.delete(socket.id);
         // Explicit Stop resets only this user's skip preference. A skipped
         // participant cannot force another user to clear their preference.
@@ -77,6 +79,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
         if (reason === 'next' || reason === 'report') lastPartner.set(socket.id, match.peer);
         markReportTargetEnded(socket.id, match.matchId);
         markReportTargetEnded(match.peer, match.matchId);
+        analytics?.matchEnd(match.matchId);
         partners.delete(socket.id);
         partners.delete(match.peer);
         io.to(match.peer).emit('match:ended', { matchId: match.matchId });
@@ -109,8 +112,10 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
             radius: data.radius,
             requestId: data.requestId
         };
+        analytics?.searchStart(socket.id,user);
         for (const [id, other] of waiting) {
             if (!io.of('/').sockets.has(id)) {
+                analytics?.searchEnd(id,false);
                 waiting.delete(id);
                 continue;
             }
@@ -127,6 +132,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
 
             waiting.delete(id);
             const matchId = randomUUID();
+            analytics?.matchStart(matchId,socket.id,id);
             partners.set(socket.id, { peer: id, matchId });
             partners.set(id, { peer: socket.id, matchId });
             lastPartner.delete(id);
@@ -226,7 +232,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans) {
         if (!blocks) return 'unavailable';
         try {
             await blocks.block(target.reporter, target.reported);
-            endBlockedPair(io, target.reporter, target.reported);
+            endBlockedPair(io, target.reporter, target.reported, analytics);
             return 'blocked';
         } catch (err) {
             console.error('Block storage failed:', err.code || 'database-error');

@@ -27,7 +27,7 @@ function readBody(req){
     });
 }
 function createAdminServer({password,store,port=PORT,now=Date.now}){
-    if(typeof password!=='string'||!(/^[0-9a-f]{64}$/i.test(password)))throw Error('ADMIN_PASSWORD_REQUIRED');
+    if(typeof password!=='string'||password.length<16||password.length>128)throw Error('ADMIN_PASSWORD_REQUIRED');
     const passwordHash=digest(password);let auth=null,failures=0,lockUntil=0,windowStart=0;
     const host='127.0.0.1:'+port,origin='http://'+host;
     const assets=new Map([['/',['index.html','text/html; charset=utf-8']],['/admin.css',['admin.css','text/css; charset=utf-8']],['/admin.js',['admin.js','application/javascript; charset=utf-8']]]);
@@ -76,6 +76,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             if(!session)return json(res,401,{error:'Administrator login required.'});
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
             if(req.method==='GET'&&route==='/api/overview')return json(res,200,await store.overview());
+            if(req.method==='GET'&&/^\/api\/analytics\?days=(7|30)$/.test(route))return json(res,200,await store.analytics(Number(route.split('=')[1])));
             if(req.method!=='POST')return json(res,404,{error:'Not found.'});
             if(!equal(req.headers['x-csrf-token'],session.csrf))return json(res,403,{error:'Invalid request token.'});
             if(route==='/api/logout'){

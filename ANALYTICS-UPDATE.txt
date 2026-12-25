@@ -1,0 +1,91 @@
+NITEFALL — PRIVATE BACKEND ANALYTICS
+
+Prerequisite: the previously installed private admin dashboard,
+reporting, blocking, session-only bans and rematch/mobile fixes.
+No dependencies, extra hosting, new secrets or public visual changes.
+
+1. Stop Node (Ctrl+C) and ngrok before installing.
+2. In PowerShell, enter your existing project root and extract this ZIP:
+   cd "$HOME\Documents\Nitefall\Nitefall-Frontend\Nitefall-Frontend"
+   Expand-Archive -Path "$HOME\Downloads\Nitefall-Analytics-Update.zip" -DestinationPath . -Force
+   node apply-analytics-privacy.cjs
+   This updates only the existing hidden privacy disclosure, not the
+   homepage layout. If the script says no files changed, stop and review
+   the text before starting the new analytics-enabled server.
+3. In pgAdmin, connect to the nitefall database as postgres.
+   Right-click nitefall > Query Tool. Open analytics-setup.sql from the
+   project folder and press F5. The SQL adds three analytics tables
+   and limited role grants. No existing records are deleted.
+4. In PowerShell run:
+   node tests/analytics.cjs
+   node tests/admin.cjs
+   node tests/rematch.cjs
+   node tests/bans.cjs
+   node tests/blocking.cjs
+   node tests/reporting.cjs
+5. Restart with your existing secrets:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+   Expected: Backend analytics collection active.
+   Private admin dashboard: http://127.0.0.1:3001 (local computer only).
+   Existing admin passphrases (16–128 characters) still work.
+6. In another PowerShell window, restart your protected ngrok tunnel
+   targeting port 3000 only. Never tunnel the administrator port 3001.
+7. Open the admin URL by typing it manually. Sign in and click Analytics.
+   Open Nitefall on the computer and phone; start waiting on one device,
+   wait 10–15 seconds, join with the second device. Talk for 20–30 seconds
+   and press Stop. Wait at least 5 seconds for persistence, then Refresh.
+   Two matched searches, one matched pair, one ended pair should appear
+   as increments. Average wait combines both parties' wait. Start a new
+   search alone then Stop before matching; abandoned searches increments.
+   Reopen the same site/browser; visits for that day are deduplicated.
+   Select 7 and 30 days. Restart Node, confirm previous data persists.
+   Regression test moderation actions from the dashboard again.
+8. Optional database verification in pgAdmin:
+   SELECT * FROM nitefall.analytics_daily ORDER BY day DESC;
+   SELECT day, count(*) AS active_sessions
+   FROM nitefall.analytics_presence GROUP BY day ORDER BY day DESC;
+9. Review git status before committing, including the small privacy
+   disclosure patch. Secrets must remain outside Git.
+
+DEFINITIONS / LIMITATIONS
+- Counts begin when the update is running; no invented history. Days
+  without recorded coverage show dashes, not fake zero traffic.
+- Active sessions are distinct authenticated Socket.IO sessions, not
+  unique human beings or all landing-page visitors. Separate cookies
+  count separately; seven-day expiry and cookie resets affect retention.
+- Friday returns count an observed anonymous session on a Friday that
+  was also observed the previous Friday, not specifically 8–10 PM.
+  Seven-day session expiry makes this a limited retention estimate.
+- Search time begins at server acceptance, excludes camera permissions,
+  and counts successful searches only; two searches per matched pair.
+  Repeated queue joins while waiting continue the same search. Rates
+  use resolved searches, excluding currently waiting searches.
+- Matches and durations are measured from creation to teardown on the
+  server, not verified WebRTC media connectivity or talk time. Sessions
+  crossing midnight count start/end events on their corresponding days.
+  Hard crashes can lose incomplete match durations and recent batches.
+- Approximate city totals are search attempts (not distinct users);
+  city buckets are derived from client-provided rounded coordinates.
+  They are not verified places or GPS histories. Device category is
+  coarse/browser-reported; no raw user agent or fingerprint is stored.
+- Moderation counts include earlier existing records in the selected
+  dates. Rates per 100 matches on recorded dates are descriptive counts,
+  not matched-cohort rates, and can exceed 100. Dashboard ban actions
+  only (not earlier SQL bans) are included. Private tests count too.
+- Analytics stores only per-day presence (anonymous session ID/device),
+  aggregate daily numbers and aggregate approximate-area search counts.
+  No message/SDP/audio/video, IP, phone, exact coordinates, or raw UA.
+  The server deletes analytics rows older than 42 calendar days on
+  successful daily writes; existing moderation/session tables unchanged.
+- Batch writes every 5 seconds on a separate single-connection pool.
+  Failed/uncertain batches are dropped and logged, not retried as this
+  can double count. Graceful Ctrl+C flushes pending events; hard stops
+  or database failures can leave gaps. No high-availability guarantees.
+- Admin API returns aggregates only and uses existing local protection.
+  No analytics API is added on port 3000. Public design is unchanged.
+- Automated regression tests use mocked PostgreSQL operations and real
+  local HTTP admin authentication. Actual DB permissions/SQL execution,
+  Windows shutdown behavior and phone/browser tests need local validation.
+- Private test only; before public use, review retention, disclosure,
+  legal basis/choices, dashboard security, abuse controls and safety.

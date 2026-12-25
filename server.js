@@ -11,6 +11,7 @@ const { createBlockStore } = require('./blocks');
 const { createBanStore, enforceBans } = require('./bans');
 const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
+const { createAnalytics } = require('./analytics');
 
 const PORT = 3000;
 
@@ -31,6 +32,9 @@ const pool = new Pool({
 });
 pool.on('error', err => console.error('Database connection error:', err.code || 'database-error'));
 
+const metricsPool = new Pool({max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
+metricsPool.on('error',err=>console.error('Analytics connection error:',err.code||'database-error'));
+const analytics=createAnalytics(metricsPool);
 const blocks = createBlockStore(pool);
 const bans = createBanStore(pool);
 const app = express();
@@ -67,13 +71,15 @@ io.on('connection', socket => {
         socket.disconnect(true);
         return;
     }
-    registerMatchmaking(io, socket, pool, blocks, bans);
+    registerMatchmaking(io, socket, pool, blocks, bans, analytics);
+    analytics.observe(io.of('/').sockets);
     const expiry = setTimeout(() => {
         socket.disconnect(true);
     }, remaining);
     expiry.unref?.();
 
     socket.on('disconnect', () => {
+        analytics.observe(io.of('/').sockets);
         clearTimeout(expiry);
         console.log('Client disconnected:', socket.id);
     });
@@ -124,6 +130,9 @@ async function start() {
     );
     if (!blockCheck.rows[0]?.ready)
         throw Object.assign(new Error('Block schema or privileges missing'), { code: 'BLOCKS_SCHEMA_REQUIRED' });
+    await pool.query('SELECT day FROM nitefall.analytics_daily LIMIT 0');
+    await pool.query('SELECT day FROM nitefall.analytics_presence LIMIT 0');
+    await pool.query('SELECT day FROM nitefall.analytics_regions LIMIT 0');
     await blocks.load();
     await bans.refresh();
     // Refresh administrator changes without a restart. Do not overlap polls.
@@ -141,11 +150,30 @@ async function start() {
         } finally { polling = false; }
     }, 3000);
     poll.unref();
-    server.on('close', () => clearInterval(poll));
+    analytics.observe(io.of('/').sockets);
+    await analytics.flush();
+    const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush()},5000);
+    sample.unref();
+    server.on('close', () => {clearInterval(poll);clearInterval(sample);});
+    let stopping=false;
+    async function shutdown(){
+        if(stopping)return;
+        stopping=true;
+        clearInterval(poll);clearInterval(sample);
+        const timeout=setTimeout(()=>process.exit(0),15000);timeout.unref();
+        io.disconnectSockets(true);
+        try{
+            // Flush the previous batch, then any events from disconnects.
+            await analytics.flush();await analytics.flush();
+        } finally {process.exit(0)}
+    }
+    process.once('SIGINT',shutdown);
+    process.once('SIGTERM',shutdown);
     server.listen(PORT, '127.0.0.1', () => {
         console.log('PostgreSQL session storage connected');
         console.log('Persistent blocks loaded');
         console.log('Session ban enforcement active');
+        console.log('Backend analytics collection active');
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });
@@ -153,5 +181,6 @@ async function start() {
 start().catch(async err => {
     console.error('Database startup check failed:', err.code || 'database-error');
     await pool.end().catch(() => {});
+    await metricsPool.end().catch(()=>{});
     process.exitCode = 1;
 });

@@ -1,0 +1,442 @@
+[
+ [
+  "Adelphi, MD",
+  39,
+  -76.95
+ ],
+ [
+  "Alexandria, VA",
+  38.8,
+  -77.05
+ ],
+ [
+  "Annandale, VA",
+  38.85,
+  -77.2
+ ],
+ [
+  "Annapolis, MD",
+  39,
+  -76.5
+ ],
+ [
+  "Arlington, VA",
+  38.9,
+  -77.1
+ ],
+ [
+  "Ashburn, VA",
+  39.05,
+  -77.5
+ ],
+ [
+  "Baltimore, MD",
+  39.3,
+  -76.6
+ ],
+ [
+  "Beltsville, MD",
+  39.05,
+  -76.9
+ ],
+ [
+  "Berwyn Heights, MD",
+  39,
+  -76.9
+ ],
+ [
+  "Bethesda, MD",
+  39,
+  -77.1
+ ],
+ [
+  "Bladensburg, MD",
+  38.95,
+  -76.95
+ ],
+ [
+  "Bowie, MD",
+  38.95,
+  -76.75
+ ],
+ [
+  "Brentwood, MD",
+  38.95,
+  -76.95
+ ],
+ [
+  "Burke, VA",
+  38.8,
+  -77.25
+ ],
+ [
+  "Capitol Heights, MD",
+  38.9,
+  -76.9
+ ],
+ [
+  "Centreville, VA",
+  38.85,
+  -77.45
+ ],
+ [
+  "Chantilly, VA",
+  38.9,
+  -77.45
+ ],
+ [
+  "Charlottesville, VA",
+  38.05,
+  -78.5
+ ],
+ [
+  "Cheverly, MD",
+  38.95,
+  -76.9
+ ],
+ [
+  "Chevy Chase, MD",
+  39,
+  -77.1
+ ],
+ [
+  "Clarksburg, MD",
+  39.25,
+  -77.3
+ ],
+ [
+  "Clinton, MD",
+  38.75,
+  -76.9
+ ],
+ [
+  "College Park, MD",
+  39,
+  -76.95
+ ],
+ [
+  "Columbia, MD",
+  39.2,
+  -76.85
+ ],
+ [
+  "Crofton, MD",
+  39,
+  -76.7
+ ],
+ [
+  "Damascus, MD",
+  39.3,
+  -77.2
+ ],
+ [
+  "District Heights, MD",
+  38.85,
+  -76.9
+ ],
+ [
+  "Dumfries, VA",
+  38.55,
+  -77.35
+ ],
+ [
+  "Ellicott City, MD",
+  39.25,
+  -76.8
+ ],
+ [
+  "Fair Oaks, VA",
+  38.85,
+  -77.35
+ ],
+ [
+  "Fairfax, VA",
+  38.85,
+  -77.3
+ ],
+ [
+  "Falls Church, VA",
+  38.9,
+  -77.2
+ ],
+ [
+  "Forestville, MD",
+  38.85,
+  -76.85
+ ],
+ [
+  "Fort Belvoir, VA",
+  38.7,
+  -77.15
+ ],
+ [
+  "Fort Washington, MD",
+  38.7,
+  -77
+ ],
+ [
+  "Frederick, MD",
+  39.4,
+  -77.4
+ ],
+ [
+  "Fredericksburg, VA",
+  38.3,
+  -77.45
+ ],
+ [
+  "Gaithersburg, MD",
+  39.15,
+  -77.2
+ ],
+ [
+  "Germantown, MD",
+  39.15,
+  -77.25
+ ],
+ [
+  "Glen Burnie, MD",
+  39.15,
+  -76.6
+ ],
+ [
+  "Great Falls, VA",
+  39,
+  -77.3
+ ],
+ [
+  "Greenbelt, MD",
+  39,
+  -76.85
+ ],
+ [
+  "Hagerstown, MD",
+  39.65,
+  -77.7
+ ],
+ [
+  "Hampton, VA",
+  37.05,
+  -76.35
+ ],
+ [
+  "Harrisonburg, VA",
+  38.45,
+  -78.85
+ ],
+ [
+  "Herndon, VA",
+  38.95,
+  -77.4
+ ],
+ [
+  "Hyattsville, MD",
+  38.95,
+  -76.95
+ ],
+ [
+  "Kensington, MD",
+  39.05,
+  -77.1
+ ],
+ [
+  "Landover, MD",
+  38.95,
+  -76.9
+ ],
+ [
+  "Lanham, MD",
+  38.95,
+  -76.85
+ ],
+ [
+  "Largo, MD",
+  38.9,
+  -76.85
+ ],
+ [
+  "Laurel, MD",
+  39.1,
+  -76.85
+ ],
+ [
+  "Leesburg, VA",
+  39.1,
+  -77.55
+ ],
+ [
+  "Lorton, VA",
+  38.7,
+  -77.25
+ ],
+ [
+  "Lynchburg, VA",
+  37.4,
+  -79.15
+ ],
+ [
+  "Manassas, VA",
+  38.75,
+  -77.5
+ ],
+ [
+  "McLean, VA",
+  38.95,
+  -77.2
+ ],
+ [
+  "Merrifield, VA",
+  38.9,
+  -77.25
+ ],
+ [
+  "Mount Rainier, MD",
+  38.95,
+  -76.95
+ ],
+ [
+  "Norfolk, VA",
+  36.85,
+  -76.3
+ ],
+ [
+  "North Bethesda, MD",
+  39.05,
+  -77.1
+ ],
+ [
+  "Oakton, VA",
+  38.9,
+  -77.3
+ ],
+ [
+  "Olney, MD",
+  39.15,
+  -77.05
+ ],
+ [
+  "Oxon Hill, MD",
+  38.8,
+  -77
+ ],
+ [
+  "Portsmouth, VA",
+  36.85,
+  -76.3
+ ],
+ [
+  "Potomac, MD",
+  39,
+  -77.2
+ ],
+ [
+  "Reston, VA",
+  38.95,
+  -77.35
+ ],
+ [
+  "Richmond, VA",
+  37.55,
+  -77.45
+ ],
+ [
+  "Riverdale Park, MD",
+  38.95,
+  -76.95
+ ],
+ [
+  "Roanoke, VA",
+  37.25,
+  -79.95
+ ],
+ [
+  "Rockville, MD",
+  39.1,
+  -77.15
+ ],
+ [
+  "Salisbury, MD",
+  38.35,
+  -75.6
+ ],
+ [
+  "Severn, MD",
+  39.15,
+  -76.7
+ ],
+ [
+  "Silver Spring, MD",
+  39,
+  -77
+ ],
+ [
+  "Springfield, VA",
+  38.8,
+  -77.2
+ ],
+ [
+  "Stafford, VA",
+  38.4,
+  -77.4
+ ],
+ [
+  "Sterling, VA",
+  39,
+  -77.45
+ ],
+ [
+  "Takoma Park, MD",
+  39,
+  -77
+ ],
+ [
+  "Towson, MD",
+  39.4,
+  -76.6
+ ],
+ [
+  "Tysons, VA",
+  38.9,
+  -77.25
+ ],
+ [
+  "Upper Marlboro, MD",
+  38.8,
+  -76.75
+ ],
+ [
+  "Vienna, VA",
+  38.9,
+  -77.25
+ ],
+ [
+  "Virginia Beach, VA",
+  36.85,
+  -75.95
+ ],
+ [
+  "Waldorf, MD",
+  38.65,
+  -76.9
+ ],
+ [
+  "Washington, DC",
+  38.9,
+  -77.05
+ ],
+ [
+  "Wheaton, MD",
+  39.05,
+  -77.05
+ ],
+ [
+  "Winchester, VA",
+  39.2,
+  -78.15
+ ],
+ [
+  "Woodbridge, VA",
+  38.65,
+  -77.25
+ ]
+]

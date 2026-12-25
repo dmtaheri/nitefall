@@ -28,6 +28,7 @@
       <div class="brand">nitefall<span>.</span></div><div class="subtle">Administration</div>
       <nav aria-label="Dashboard sections">
         <button data-tab="overview" class="selected">Overview</button>
+        <button data-tab="analytics">Analytics</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
         <button data-tab="sessions">Sessions</button>
         <button data-tab="bans">Bans</button>
@@ -53,6 +54,17 @@
         </div>
         <section class="panel"><div class="panel-head"><h2>Reports needing review</h2><button data-tab="reports" class="quiet">View reports →</button></div><div id="overview-reports" class="table-wrap"></div></section>
         <section class="panel"><div class="panel-head"><h2>Recent administrator actions</h2><button data-tab="activity" class="quiet">View activity →</button></div><div id="overview-actions" class="table-wrap"></div></section>
+      </section>
+      <section id="analytics" class="view" hidden>
+        <div class="analytics-toolbar"><p class="subtle">Server-observed activity · Eastern time</p><select id="analytics-range" aria-label="Analytics date range"><option value="7">Last 7 days</option><option value="30">Last 30 days</option></select></div>
+        <p id="analytics-status" class="panel-note" role="status">Loading analytics…</p>
+        <div class="metrics" id="analytics-metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Daily active sessions</h2></div><div id="analytics-chart" class="analytics-chart"></div><p class="panel-note">Distinct anonymous sessions with an authenticated socket. Blank days have no recorded coverage.</p></section>
+        <div class="analytics-split">
+          <section class="panel"><div class="panel-head"><h2>Top search areas</h2></div><p class="panel-note">Approximate city buckets from matching inputs; search attempts, not people. Locations are unverified.</p><div id="analytics-regions" class="table-wrap"></div></section>
+          <section class="panel"><div class="panel-head"><h2>Device breakdown</h2></div><p class="panel-note">One device category per session per day; browser-reported.</p><div id="analytics-devices" class="table-wrap"></div></section>
+        </div>
+        <section class="panel"><div class="panel-head"><h2>Daily activity</h2></div><div id="analytics-daily" class="table-wrap"></div><p class="panel-note analytics-footnote">Matches count server-created pairs, not verified video connections. Friday returns count sessions also seen the previous Friday, across the whole day; seven-day session expiration limits this metric. Reports and dashboard bans include existing records; they are not verified violations. Rates per 100 matches use recorded dates, not match-linked cohorts; they can exceed 100 and may include earlier reports or bans on the first recorded day. Private test traffic is included.</p></section>
       </section>
       <section id="reports" class="view" hidden>
         <div class="panel"><div class="panel-head"><h2>Reports</h2><select id="report-filter" aria-label="Filter reports"><option value="all">All statuses</option><option value="pending">Pending</option><option value="actioned">Actioned</option><option value="dismissed">Dismissed</option></select></div><p class="panel-note">Latest 100, pending first. Reports are allegations; review before banning. No chat recording or transcript is available.</p><div id="report-table" class="table-wrap"></div></div>
