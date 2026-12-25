@@ -64,7 +64,7 @@ function createSessionStore(pool) {
     };
 }
 
-function installSessions(app, io, pool) {
+function installSessions(app, io, pool, bans) {
     const store = createSessionStore(pool);
     // Modest global issuance limit for the closed test; not a public abuse control.
     let issuanceWindow = 0, issued = 0;
@@ -78,7 +78,12 @@ function installSessions(app, io, pool) {
         }
         try {
             const token = tokenFromCookie(req.headers.cookie, ctx.cookie);
-            if (await store.resume(token)) return res.json({ status: 'ready' });
+            const resumed = await store.resume(token);
+            if (resumed) {
+                const restriction = await bans?.find(resumed.id);
+                if (restriction) return res.status(403).json({ error: 'session-banned', ...restriction });
+                return res.json({ status: 'ready' });
+            }
             const now = Date.now();
             if (now - issuanceWindow >= 60000) {
                 issuanceWindow = now;
@@ -107,6 +112,12 @@ function installSessions(app, io, pool) {
         try {
             const session = await store.resume(tokenFromCookie(req.headers.cookie, ctx.cookie));
             if (!session) return next(new Error('SESSION_REQUIRED'));
+            const restriction = await bans?.find(session.id);
+            if (restriction) {
+                const error = new Error('SESSION_BANNED');
+                error.data = restriction;
+                return next(error);
+            }
             socket.data.sessionId = session.id;
             socket.data.sessionExpiresAt = new Date(session.expires_at).getTime();
             return next();

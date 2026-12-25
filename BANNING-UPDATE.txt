@@ -1,0 +1,75 @@
+NITEFALL — PRIVATE BANNING UPDATE
+
+Prerequisites: your existing working PostgreSQL anonymous sessions, reporting,
+blocking, and local WebRTC project. This is an incremental patch, not a full
+project. No changes to CSS, HTML, node_modules, or credentials. No new packages.
+
+1. Commit your current working project first. Stop Node and the ngrok tunnel.
+2. Extract all files from this archive into the project directory (where
+   server.js lives). Merge the public and tests folders; replace matching
+   files. Do not delete unrelated existing files.
+3. In pgAdmin, connect as postgres (database administrator), select the
+   nitefall database, open Query Tool, open ban-setup.sql (Ctrl+O), and press
+   F5. Do not execute SQL in PowerShell.
+4. In the project PowerShell terminal, run:
+   node tests/bans.cjs
+   node tests/ban-ui.cjs
+   node tests/blocking.cjs
+   node tests/reporting.cjs
+   node tests/report-ui.cjs
+   node tests/sessions.cjs
+5. Start Node with your existing external env file:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+   Expect "Session ban enforcement active".
+6. Restart your existing protected ngrok tunnel if testing with an invited
+   adult on another device. Keep this private. Do not publish a public link.
+
+BAN A TEST SESSION (run SQL in pgAdmin as administrator)
+Identify the correct existing test session ID first:
+SELECT id, last_seen_at, expires_at
+FROM nitefall.sessions ORDER BY last_seen_at DESC;
+
+Replace YOUR_TEST_SESSION_UUID with the correct full UUID:
+
+INSERT INTO nitefall.bans (session_id, reason, expires_at)
+VALUES ('YOUR_TEST_SESSION_UUID', 'test', NOW() + INTERVAL '5 minutes')
+ON CONFLICT (session_id) DO UPDATE
+SET reason = EXCLUDED.reason, created_at = NOW(),
+    expires_at = EXCLUDED.expires_at, lifted_at = NULL;
+
+After the normal 3-second database polling cycle, the banned device's
+active chat and camera/mic should stop. Reloading the same browser should
+show "Access restricted" without silently issuing a replacement cookie.
+The unbanned partner can continue using Nitefall. A successful SQL insert
+does not by itself prove the browser disconnected; test both devices.
+
+VIEW RESTRICTIONS
+SELECT session_id, reason, created_at, expires_at, lifted_at,
+       (lifted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())) AS active
+FROM nitefall.bans ORDER BY created_at DESC;
+
+LIFT THE TEST BAN
+UPDATE nitefall.bans SET lifted_at = NOW()
+WHERE session_id = 'YOUR_TEST_SESSION_UUID' AND reason = 'test';
+
+Refresh the original banned browser after lifting or expiry. No server
+restart is needed. To impose an indefinite restriction, use NULL instead
+of NOW() + INTERVAL '5 minutes' when creating it.
+
+LIMITATIONS
+- Session-only restriction; this is not a permanent ban on a person,
+  account, hardware, or IP. The existing anonymous session cookie lasts
+  seven days. A different/new browser session is not covered.
+- Restrictions are enforced by database checks during session bootstrap,
+  socket authentication, and a periodically refreshed server cache.
+  Changes to already-connected sockets propagate about every three seconds
+  in normal operation. Database failure stops matching.
+- The app database user has read-only access to the ban enforcement columns.
+  There is no public ban endpoint and reports do not automatically ban.
+- One current restriction per session; re-banning updates that row.
+  A full immutable action history, admin UI, appeals, production age
+  assurance, moderation staffing, and production abuse controls are not
+  implemented. Use only for private testing.
+- Tests are mock-driven; test the live Postgres/browser integration on
+  your computer before committing.

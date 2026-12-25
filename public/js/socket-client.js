@@ -11,8 +11,12 @@ async function connectWithSession() {
             credentials: 'same-origin',
             cache: 'no-store'
         });
-        if (!response.ok) throw new Error('Session HTTP ' + response.status);
         const result = await response.json();
+        if (response.status === 403 && result.error === 'session-banned') {
+            showLiveBan(result);
+            return;
+        }
+        if (!response.ok) throw new Error('Session HTTP ' + response.status);
         if (result.status !== 'ready') throw new Error('Unexpected session response');
         socket.connect();
     } catch (error) {
@@ -43,6 +47,10 @@ socket.on('disconnect', reason => {
 
 socket.on('connect_error', error => {
     console.error('Connection failed:', error.message);
+    if (error.message === 'SESSION_BANNED') {
+        showLiveBan(error.data || {});
+        return;
+    }
     // Middleware may refuse an expired or missing cookie. Try bootstrap once.
     if (error.message === 'SESSION_REQUIRED' && !attemptedSessionRecovery) {
         attemptedSessionRecovery = true;

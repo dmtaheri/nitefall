@@ -1,0 +1,47 @@
+NITEFALL — SESSION-ONLY BANS / REMOVE FINGERPRINTING
+
+This replaces the fingerprint updates. It requires the existing anonymous
+sessions, reports, blocks and bans setup, and includes the dedicated ban screen.
+
+1. Stop Node and ngrok. Extract the entire ZIP into the project directory,
+   where server.js lives, replacing matching files. No packages or CSS changes.
+2. Remove obsolete fingerprint-only code, migration, test and instructions:
+   Remove-Item -LiteralPath "fingerprints.js","fingerprint-setup.sql","tests\fingerprints.cjs","FINGERPRINT-UPDATE.txt" -ErrorAction SilentlyContinue
+
+3. In pgAdmin, on the nitefall database as postgres, open remove-fingerprints.sql
+   in Query Tool and execute with F5. This deliberately deletes any stored
+   fingerprints and their review view, not the original sessions or bans.
+   If the fingerprint migration was never installed, the IF EXISTS statements
+   simply skip missing objects. No CASCADE; errors roll back the transaction.
+
+4. The fingerprint key is no longer required. If present in the external
+   nitefall.env file, remove only the NITEFALL_FINGERPRINT_KEY line (do not
+   disclose the key or change any PostgreSQL credentials). This is optional
+   for functionality; removing unused secrets is recommended.
+
+5. Run:
+   node tests/bans.cjs
+   node tests/ban-ui.cjs
+   node tests/sessions.cjs
+   node tests/blocking.cjs
+   node tests/reporting.cjs
+
+6. Start Node:
+   $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+   node "--env-file=$envFile" server.js
+
+   Expected: Session ban enforcement active
+
+7. Restart your protected ngrok session and refresh your test browsers.
+   Existing direct session bans remain active until expiry or manual lift.
+   Seven-day bans are set with the existing administrator SQL.
+   Cookie clearing/new sessions can bypass these restrictions; no IP address,
+   phone number, fingerprint or account is used for ban enforcement.
+   The independent IP city-location feature is unchanged.
+   The frontend no longer collects browser safety fingerprints.
+   Review changes with git status, then commit/push after your live test.
+
+Tests passed in a mocked environment; SQL migration and real browser behavior
+must be verified locally. Older Git history or backups may retain old code
+or fingerprint data if separately backed up. The external secret file is
+not included or changed by this archive.

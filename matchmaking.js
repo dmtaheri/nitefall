@@ -64,7 +64,7 @@ function validLocation(data) {
         Number.isSafeInteger(data.requestId) && data.requestId > 0;
 }
 
-function registerMatchmaking(io, socket, pool, blocks) {
+function registerMatchmaking(io, socket, pool, blocks, bans) {
     function leave() {
         waiting.delete(socket.id);
         const match = partners.get(socket.id);
@@ -78,6 +78,14 @@ function registerMatchmaking(io, socket, pool, blocks) {
 
     socket.on('queue:join', (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        if (bans && !bans.isReady()) return respond({ status: 'unavailable' });
+        const restriction = bans?.cached(sessionId(socket));
+        if (restriction) {
+            respond({ status: 'banned', ...restriction });
+            socket.emit('session:banned', restriction);
+            socket.disconnect(true);
+            return;
+        }
         if (!validLocation(data)) return respond({ status: 'invalid-location' });
 
         const active = partners.get(socket.id);
@@ -106,6 +114,7 @@ function registerMatchmaking(io, socket, pool, blocks) {
             const ownSession = sessionId(socket);
             const otherSession = sessionId(otherSocket);
             if (ownSession && ownSession === otherSession) continue;
+            if (bans?.cached(otherSession)) continue;
             if (blocks?.isBlocked(ownSession, otherSession)) continue;
             const distance = distanceMiles(user, other);
             if (distance > user.radius || distance > other.radius) continue;
