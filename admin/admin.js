@@ -6,7 +6,7 @@ const tabs={
  analytics:['Analytics','Usage, matchmaking and growth'],
  schedule:['Schedule','Friday matchmaking availability and private testing'],
  connections:['Connections','WebRTC setup and recovery diagnostics'],
- security:['Security','Request limits and recent rejected activity'],
+ security:['Security','Request limits, rejected activity and dependency scans'],
  'system-health':['System Health','Server resources, database, backups and operational events'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
@@ -82,7 +82,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{if(activeTab==='system-health'){await loadSystemHealth();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -192,7 +192,26 @@ async function loadConnections(){
  catch(e){if(ticket===connectionTicket&&session===generation&&activeTab==='connections')$('connections-status').textContent='Connection data unavailable. Data may be stale. '+e.message}
 }
 let securityTicket=0;
+function renderDependencyAudit(audit){
+ const a=audit||{status:'not-scanned'},latest=a.latest,attempt=a.attempt,c=latest?.counts;
+ const names={'not-scanned':'No scan recorded',unavailable:'Audit state unavailable',running:'Scan in progress',interrupted:'Last scan interrupted',failed:'Last scan failed',changed:'Dependencies changed; rescan needed',stale:'Scan overdue',findings:'Known vulnerabilities found',clear:'No known vulnerabilities found'};
+ $('dependency-audit-status').textContent=(names[a.status]||'Unknown scan status')+(a.stale?' · Previous results may be stale':'')+(a.lockfileChanged?' · Lockfile or manifest changed':'');
+ const root=$('dependency-audit-metrics');root.replaceChildren();
+ for(const level of ['total','critical','high','moderate','low','info']){
+  const card=element('article');card.append(element('span',level==='total'?'Affected packages':level[0].toUpperCase()+level.slice(1)),element('strong',fmt(c?.[level])),element('small',latest?'Last successful scan':'Awaiting scan'));root.append(card);
+ }
+ table('dependency-audit-details',['Check','Result'],[
+  ['Last successful scan',dt(latest?.completedAt)],['Last attempt',dt(attempt?.startedAt)],['Result',attempt?pill(label(attempt.status),attempt.status==='success'?'good':attempt.status==='failed'?'bad':'warn'):'—'],
+  ['Scan issue',attempt?.error?label(attempt.error):'—'],['Scope','Locked npm dependencies · Daily'],['Automatic fixes','Disabled']
+ ]);
+ function fixText(f){if(f?.status==='version')return f.name+' '+f.version+(f.major?' · Major change; review':' · Review');if(f?.status==='available')return 'Available; review npm audit';if(f?.status==='none')return 'No fix reported';return 'Review npm audit'}
+ const rows=(latest?.packages||[]).map(row=>[row.name,pill(label(row.severity),['critical','high'].includes(row.severity)?'bad':row.severity==='moderate'?'warn':''),row.direct?'Direct':'Indirect',row.range||'—',fixText(row.fix)]);
+ if(!rows.length){$('dependency-audit-packages').replaceChildren(element('p',latest?'No affected packages in last successful scan.':'No successful scan yet.','panel-note'))}
+ else table('dependency-audit-packages',['Package','Severity','Dependency','Affected range','Suggested fix'],rows);
+ if(latest?.truncated)$('dependency-audit-status').textContent+=' · Showing 100 highest-severity packages';
+}
 function renderSecurity(result){
+ renderDependencyAudit(result.dependencyAudit);
  const root=$('security-metrics');root.replaceChildren();
  const cards=[
  ['Rejected requests',fmt(result.rejected),'Observed rejected actions'],
@@ -213,7 +232,7 @@ function renderSecurity(result){
 async function loadSecurity(){
  if(!csrf||activeTab!=='security')return;
  const ticket=++securityTicket,session=generation;
- try{const result=await api('security');if(ticket===securityTicket&&session===generation&&activeTab==='security')renderSecurity(result)}
+ try{const result=await api('security');if(ticket===securityTicket&&session===generation&&activeTab==='security'){renderSecurity(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
  catch(e){if(ticket===securityTicket&&session===generation)$('security-status').textContent='Security data unavailable. '+e.message}
 }
 let healthTicket=0;

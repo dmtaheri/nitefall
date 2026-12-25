@@ -1,0 +1,73 @@
+NITEFALL — AUTOMATED DEPENDENCY VULNERABILITY SCANNING
+====================================================
+Apply after the watchdog and hidden-launcher updates. No npm install, SQL
+migration, credential change or new paid service is required. Only the
+private admin Security tab and local scanning scripts change.
+
+1. Pause Nitefall before overwriting application files:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Pause
+   Wait for status paused and childPid null (up to 45 seconds).
+2. Extract the ZIP into the existing project root (where server.js lives).
+3. Run:
+   node tests/dependency-audit.cjs
+   node tests/rate-limits.cjs
+   node tests/security-hardening.cjs
+4. Register the daily audit task and request its first scan:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallDependencyAudit.ps1
+5. Resume the watchdog:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Resume
+   If the watchdog launch budget is exhausted, wait for an earlier launch to
+   age out; do not bypass the safeguard by launching server.js manually.
+6. Open http://127.0.0.1:3001/ and select Security. Refresh after the audit
+   completes. Check last successful scan, affected package count, severity
+   breakdown and suggested fixes.
+
+Manual rescan:
+   Start-ScheduledTask -TaskName "Nitefall Dependency Audit"
+Check task status:
+   Get-ScheduledTaskInfo -TaskName "Nitefall Dependency Audit" |
+       Format-List LastRunTime,LastTaskResult,NextRunTime
+Status on disk:
+   Get-Content "$env:LOCALAPPDATA\Nitefall\DependencyAudit\status.json" -Raw
+
+The task runs at 10:00 AM local time under the current logged-in user,
+with StartWhenAvailable and IgnoreNew. It is separate from the watchdog
+and runs even if Nitefall is paused. It reuses the existing hidden JScript
+launcher. Registration does not replace the watchdog. A nonstandard npm
+installation can be supplied using -NpmCli "C:\actual\npm-cli.js".
+To change the daily time, rerun the installer with -DailyTime "18:00".
+Disable-ScheduledTask -TaskName "Nitefall Dependency Audit" disables only
+this daily scan. Do not run concurrent scanner instances.
+
+Scanning uses npm audit --json --package-lock-only --ignore-scripts with
+all dependency inclusion options. It never runs npm audit fix or installs
+updates. The npm CLI queries your configured registry and transmits
+dependency names/versions and normal audit request metadata. Internet and
+registry access are required. Existing npm configuration and cache apply;
+the Nitefall secrets file is not loaded for this task.
+
+Successful scan with known findings is still a successful task (exit 0).
+The scanner records errors separately (exit 1); it does not report zero
+vulnerabilities on an unsuccessful audit. Affected package totals follow
+npm's package-level severity counts, not a count of individual CVEs.
+Suggested fixes are npm recommendations; major changes are flagged.
+Review and test updates manually before committing. No automatic fixes.
+
+The last successful summary and latest attempt are stored atomically in
+a private local status file. Old data is labeled overdue after 36 hours;
+changes to the manifest/lockfile require a new scan. An interrupted scan
+is flagged after 3 minutes. The table shows the 100 highest-severity
+affected packages, while counts include all packages in the report.
+No raw advisories, URLs, registry response, npm error stderr, chat,
+user identifiers or credentials are retained in the audit summary.
+The report is not encrypted; access is limited to the current user and SYSTEM.
+Npm may also maintain its own cache/debug logs outside this summary.
+
+Scope: dependency lockfile, not installed-file integrity, source-code
+analysis, PostgreSQL/Node/Windows patches or all unknown vulnerabilities.
+A clean report does not guarantee security.
+The Windows task only runs when the PC is awake and the user is logged in.
+The author's tests used mock reports, a real npm CLI against a local mock
+registry, and the existing private admin HTTP regression tests on Linux.
+The real npm registry, your exact dependency tree and Windows scheduling
+must be verified on your computer before committing.

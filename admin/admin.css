@@ -22,3 +22,8 @@
 
 #security-status{margin:0 0 16px}
 .security-footnote{margin-top:14px}
+
+/* Dependency audit uses existing cards and panels; only inset nested cards. */
+#dependency-audit-metrics{margin:0 18px 14px}
+#dependency-audit-metrics article{min-height:105px;padding:14px 16px}
+#dependency-audit-packages{margin-bottom:14px}

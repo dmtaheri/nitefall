@@ -88,6 +88,9 @@
       <section id="security" class="view" hidden>
         <p id="security-status" class="panel-note" role="status">Loading security activity…</p>
         <div id="security-metrics" class="metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Dependency vulnerability scan</h2></div><p id="dependency-audit-status" class="panel-note" role="status">Loading npm audit results…</p>
+          <div id="dependency-audit-metrics" class="metrics"></div><div id="dependency-audit-details" class="table-wrap"></div><div id="dependency-audit-packages" class="table-wrap"></div>
+          <p class="panel-note">Daily read-only npm audit of the lockfile. Findings are affected packages, including indirect dependencies; fixes are recommendations only. Zero findings does not guarantee security.</p></section>
         <section class="panel"><div class="panel-head"><h2>Rejections by action</h2></div><div id="security-actions" class="table-wrap"></div></section>
         <section class="panel"><div class="panel-head"><h2>Recent security activity</h2></div><p class="panel-note">Latest 100 observed rejections. A limit or validation error is not proof of malicious intent. No IPs, fingerprints, chat content or raw payloads.</p><div id="security-recent" class="table-wrap"></div></section>
         <section class="panel"><div class="panel-head"><h2>Active limits</h2></div><p class="panel-note">Rolling per-session and shared server limits. Leaving a call is always allowed; excessive active exits pause the next search. One active search or match per anonymous session.</p><div id="security-rules" class="table-wrap"></div><p class="panel-note security-footnote">128 KiB maximum Socket.IO packet; 200 transport connections maximum. Lower-layer rejected packets may not be observable here. Counts and cooldowns reset on server restart; nothing is automatically banned.</p></section>

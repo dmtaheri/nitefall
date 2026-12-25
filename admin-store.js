@@ -1,5 +1,6 @@
 'use strict';
 const { readAnalytics } = require('./analytics-read');
+const { readAuditStatus } = require('./dependency-audit');
 const { randomUUID } = require('node:crypto');
 const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const reasons = new Set(['rule_violation','safety','test','other']);
@@ -21,7 +22,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
     }
     return {
         analytics(days){return readAnalytics(pool,days)},
-        security(){return securitySnapshot()},
+        security(){return {...securitySnapshot(),dependencyAudit:readAuditStatus()}},
         connections(){return connectionSnapshot()},
         systemHealth(){return healthSnapshot()},
         schedule(){return schedule.snapshot()},
