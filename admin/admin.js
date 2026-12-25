@@ -260,6 +260,15 @@ function renderSystemHealth(r){
   ['14-day retention',backup.retentionEnabled?'Enabled':backup.status==='checking'?'Checking…':'Not enabled or not found'],
   ['Inventory',backup.inventoryLimited?'Limited to newest 1,000 dumps':'Completed file pairs']
  ]);
+ const watch=r.watchdog||{};
+ const watchNames={healthy:'Healthy',starting:'Starting',waiting:'Waiting to restart',cooldown:'Restart limit reached',paused:'Paused',stale:'Heartbeat stale',stopping:'Stopping',unresponsive:'Unresponsive','port-in-use':'Port occupied',failed:'Launch failed','not-configured':'Not configured'};
+ table('health-watchdog',['Check','Result'],[
+  ['Watchdog status',pill(watchNames[watch.status]||'Not configured',watch.status==='healthy'?'good':watch.status==='stale'||watch.status==='unresponsive'?'bad':'warn')],
+  ['Last heartbeat',dt(watch.updatedAt)],['Last successful probe',dt(watch.lastHealthy)],
+  ['Launches (last 15 min)',watch.launchesLast15Min==null?'—':fmt(watch.launchesLast15Min)+' / 3'],
+  ['Consecutive failed probes',fmt(watch.failures)]
+ ]);
+ table('health-watchdog-events',['Time','Event'],(watch.events||[]).slice(-10).reverse().map(e=>[dt(e.time),label(e.event)]));
  const c=logs.latestCleanup;
  table('health-cleanup',['Check','Result'],[
   ['Last recorded cleanup',c?dt(c.time):'No event recorded in retention window'],

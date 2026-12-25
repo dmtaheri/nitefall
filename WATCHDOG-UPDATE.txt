@@ -1,0 +1,84 @@
+NITEFALL — INDEPENDENT SERVER WATCHDOG
+=====================================
+Apply the original watchdog update after the System Health update.
+This revised installer removes the repeating trigger and hides the console.
+No npm or SQL changes required.
+For an existing watchdog: pause it, verify childPid is null, disable and stop
+the scheduled task, then extract the hidden-launcher update into the project
+root. Run the updated installer and Resume. Do not close the old console
+window or kill unrelated Node processes. The previous cooldown is preserved.
+For a first installation, stop any manual server (Ctrl+C) before installing.
+
+Run:
+  node tests/watchdog.cjs
+  node tests/watchdog-launcher.cjs
+  node tests/system-health.cjs
+  node tests/security-hardening.cjs
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallWatchdog.ps1
+
+The installer registers and starts the Windows scheduled task
+"Nitefall Server Watchdog" under your current interactive Windows account.
+Do NOT manually start server.js while the watchdog is active.
+The watchdog starts Node with your existing separate nitefall.env file.
+No credential is copied, no system-wide execution policy is changed.
+It starts at logon only; Task Scheduler retries failed supervisor exits.
+The Windows Script Host JScript launcher hides the console, waits for Node
+and preserves the exit code. No VBScript engine or extra package is required.
+
+Check the site: http://localhost:3000
+Check the existing private admin dashboard: http://127.0.0.1:3001/
+System Health now contains Independent watchdog, last successful probe,
+last heartbeat, launch budget, consecutive failures, and recent events.
+Allow ~30 seconds after starting for status to appear.
+
+Independent status in PowerShell (works even if the website is down):
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Status
+
+Crash recovery test (disconnect all test users first; will end active calls):
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action TestCrash
+Type TEST when prompted. Wait up to about 30 seconds plus startup time, then
+check Status and reopen the dashboard. The new child PID will differ from the
+old one and events will include test-crash, server-exited, server-launched,
+server-ready. In-memory queue/calls and any test schedule override are lost.
+
+Pause before updating files or running a manual server:
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Pause
+Wait up to 45 seconds, then use Status. Confirm paused and childPid is null
+before making changes. Resume after any manual server has stopped:
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Watchdog-Control.ps1 -Action Resume
+
+To remove automatic launch: pause, confirm childPid is null, then run:
+  Disable-ScheduledTask -TaskName "Nitefall Server Watchdog"
+  Stop-ScheduledTask -TaskName "Nitefall Server Watchdog"
+The state stays on disk, and the task can be resumed. Before reinstalling,
+confirm no old watchdog.js process remains (the installer checks this). Do not delete the task
+or stop random Node processes during a crash test.
+
+Policy:
+- Independent Node process probes a secret-authenticated local HTTP liveness
+  endpoint every 10 seconds; no DB query for this endpoint.
+- Auth token is randomly generated per child, never stored on disk.
+- A crashed child is relaunched after at least 15 seconds; three failed
+  probes after 60 seconds of startup grace trigger a graceful shutdown
+  request and, if still stuck after 20 seconds, termination of its own child.
+- At most three launches (including initial start) in a rolling 15-minute
+  window. Attempts persist across watchdog restarts. Cooldown ends when an
+  earlier attempt ages out. An occupied public or admin port prevents launch.
+- Records last heartbeat and latest 50 fixed operational event entries in
+  %LOCALAPPDATA%\Nitefall\Watchdog\status.json (atomic replacement).
+  Dashboard shows stale if heartbeat is >90 seconds old. No chat contents,
+  credentials, IPs, raw exceptions or session IDs are recorded.
+- The monitor checks the local public HTTP listener, not external HTTPS,
+  ngrok, camera/audio, PostgreSQL recovery, or the private admin listener.
+  PostgreSQL startup failure can trigger retries; database failures while
+  the application remains responsive do not trigger liveness restarts.
+- Works while the installing Windows user is logged in and PC is awake.
+  Not a Windows service or off-machine monitoring. No email/SMS alerting.
+  Automatic startup and relay recovery are not guaranteed after power loss,
+  sleep, logoff or OS failure. Start ngrok separately when testing remotely.
+- Existing server event log remains available in ServerLogs. Child console
+  output is not retained by the supervisor. Local state is not encrypted.
+- Independent supervisor logic and a real child crash/restart were tested
+  on Linux; launcher exit propagation and its configuration were tested using
+a mock Windows Script Host. Actual Windows Task Scheduler, popup visibility,
+PostgreSQL and ngrok were not tested in this environment.

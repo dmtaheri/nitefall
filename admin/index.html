@@ -99,6 +99,7 @@
           <section class="panel"><div class="panel-head"><h2>PostgreSQL backups</h2></div><div id="health-backups" class="table-wrap"></div><p class="panel-note">Reads local backup summaries and completed file pairs. Does not re-hash archives or replace a restore test.</p></section>
           <section class="panel"><div class="panel-head"><h2>Database maintenance</h2></div><div id="health-cleanup" class="table-wrap"></div><p class="panel-note">Preserves report-, ban- and moderation-linked sessions. Analytics retention is unchanged.</p></section>
         </div>
+        <section class="panel"><div class="panel-head"><h2>Independent watchdog</h2></div><div id="health-watchdog" class="table-wrap"></div><div id="health-watchdog-events" class="table-wrap"></div><p class="panel-note">Local Windows task. Detects application crashes or unresponsiveness; does not restart PostgreSQL or ngrok. Pause before maintenance.</p></section>
         <section class="panel"><div class="panel-head"><h2>Server event log</h2></div><p id="health-log-note" class="panel-note"></p><div id="health-events" class="table-wrap"></div><p class="panel-note">Latest 50 recorded events. Fixed categories and safe error codes only; repeated errors are sampled. No messages, IPs, session IDs, credentials or stack traces retained in these files.</p></section>
       </section>
       <section id="reports" class="view" hidden>

@@ -2,6 +2,13 @@
 
 const {configureEventLog,logEvent,safeCode}=require('./event-log');
 const {createSystemHealth}=require('./system-health');
+const {createLiveness}=require('./watchdog-liveness');
+const watchdogToken=process.env.NITEFALL_WATCHDOG_TOKEN;
+let watchdogShutdown=()=>process.exit(0);
+if(watchdogToken&&process.connected){
+    process.on('disconnect',()=>process.exit(1));
+    process.on('message',msg=>{if(msg?.type==='nitefall-watchdog-stop')watchdogShutdown()});
+}
 const eventLog=configureEventLog();
 // Observe fatal exceptions without intercepting Node's normal shutdown.
 process.on('uncaughtExceptionMonitor',err=>logEvent('uncaught-exception',err));
@@ -89,6 +96,7 @@ io.engine.on('connection',conn=>{
 
 // Apply header/origin/method/body restrictions before any public route.
 app.use((req,res,next)=>publicRequest(req,res,next,limits));
+app.use(createLiveness(watchdogToken));
 // Bound Express traffic independently of Engine.IO polling/WebSocket traffic.
 app.use((req,res,next)=>{
     const budget=limits.take('http');
@@ -254,6 +262,7 @@ async function start() {
             await pendingCleanup;await analytics.flush();await analytics.flush();
         } finally {logEvent('server-stopped');process.exit(0)}
     }
+    watchdogShutdown=shutdown;
     process.once('SIGINT',shutdown);
     process.once('SIGTERM',shutdown);
     server.listen(PORT, '127.0.0.1', () => {
