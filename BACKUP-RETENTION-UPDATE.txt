@@ -1,0 +1,16 @@
+This update replaces scripts\Backup-Nitefall.ps1 and adds a retention helper/test.
+Existing Windows task and database credential remain unchanged. No SQL changes.
+Default: preview only. Perform a successful actual test restore in a separate
+database before enabling deletion. Run the included isolated fixture test first.
+When ready, enable 14-day retention by creating the local marker:
+  New-Item -ItemType File -Path "$env:LOCALAPPDATA\Nitefall\DatabaseBackup\retention-14-days.enabled" -Force
+After each successful new backup, checksum-matching dump/checksum pairs more
+than 14 days old are deleted, except the latest two verified pairs.
+Invalid, incomplete, unexpected, or recently modified files are left alone
+for manual inspection. No deletion is attempted on a failed backup. Retention
+scans the archive folder only, never PostgreSQL, Git or other folders.
+Disable deletion with:
+  Remove-Item -LiteralPath "$env:LOCALAPPDATA\Nitefall\DatabaseBackup\retention-14-days.enabled"
+The old backup script can run without this marker. Updated script logs preview
+or enabled results after the normal SUCCESS line. If cleanup fails, the task
+returns nonzero even though the newest verified backup is already available.

@@ -1,0 +1,43 @@
+Nitefall local PostgreSQL backup
+================================
+1. Extract into the existing project. No website or Node files change.
+2. In pgAdmin open nitefall as postgres and run backup-setup.sql. Set a
+   strong unique password for nitefall_backup (Login/Group Roles >
+   nitefall_backup > Properties > Definition). Never commit the password.
+3. In normal Windows PowerShell (same account used each day):
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallBackup.ps1
+   If PostgreSQL has a non-default port, append -Port <actual port>.
+   If the utilities are installed elsewhere, append -PgBin "actual bin path".
+   Enter the database backup role password when prompted.
+   This first produces and checks a backup; only then registers the daily
+   task at 11 PM Windows local time. The credential is protected by Windows
+   DPAPI and stored outside Git. The dump itself is NOT encrypted by DPAPI.
+4. The backup path is %LOCALAPPDATA%\Nitefall\DatabaseBackup\Archives.
+   The backup.log and task results show failures. Press Run on the task or:
+   Start-ScheduledTask -TaskName "Nitefall PostgreSQL Backup"
+   Get-ScheduledTaskInfo -TaskName "Nitefall PostgreSQL Backup"
+   Get-Content "$env:LOCALAPPDATA\Nitefall\DatabaseBackup\backup.log" -Tail 20
+   An exit result of zero and a new SUCCESS record mean the task succeeded.
+5. Restore test: in pgAdmin create an empty database nitefall_restore_test
+   (do not use nitefall), right-click it > Restore, choose the newest .dump,
+   format Custom, role postgres, do NOT select Clean or Create database.
+   Verify tables and row counts in the test database. The archive contains
+   application data/schema and object ACLs/owners, not server-wide roles,
+   passwords, PostgreSQL configuration, external secrets or in-memory data.
+   An archive listing/read check is not a complete restore test.
+6. Backups are currently retained indefinitely. After a successful restore
+   test, decide a retention policy before enabling automated deletion.
+   Keep a separate encrypted copy on another drive; local backup files are
+   vulnerable to disk loss, malware and the Windows account's access.
+   Protect and minimize retained personal data; do not upload dumps to Git.
+   On a fresh server recreate required database roles and grants, and
+   database-level configuration. The backup SQL grants future reads on
+   objects created by postgres; if another owner adds tables, grant that
+   backup role read access explicitly. Any full database dump failures
+   need review (e.g. new tables outside the nitefall schema).
+The task runs only with your Windows user logged in and PC on/awake.
+StartWhenAvailable allows missed runs when available; it does not wake
+the computer. PostgreSQL must run; Node and ngrok do not need to run.
+To remove scheduling only:
+   Unregister-ScheduledTask -TaskName "Nitefall PostgreSQL Backup" -Confirm:$false
+This does not delete any data or backups.
