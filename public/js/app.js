@@ -1057,7 +1057,7 @@ function handleForm(f){
   if(!readFields(f).has('adult')){$('#age-error').textContent='Confirm that you are 18 or older and agree to the rules.';return}
   prefs.adult=true;prefs.rules=true;approved=true;recordLegalAcceptance();
   if(!locationAnchor){const purpose=onboardPurpose;closeDialog();openLocationPopup(purpose);return}
-  closeDialog();completeFlow(true);return
+  closeDialog();completeFlow();return
  }
  if(f.id==='location-form'&&dialogContext==='location'){
   captureForm(f);
@@ -1067,7 +1067,7 @@ function handleForm(f){
   }
   if(!locationAnchor){$('#form-error').textContent='Choose a supported DMV city.';return}
   if(!Number.isInteger(prefs.radius)||prefs.radius<5||prefs.radius>50||prefs.radius%5!==0){$('#form-error').textContent='Choose a distance between 5 and 50 miles.';return}
-  const purpose=locationNextPurpose;save();closeDialog(true);if(purpose){onboardPurpose=purpose;if(!approved)openAgePopup();else completeFlow(true)}return;
+  const purpose=locationNextPurpose;save();closeDialog(true);if(purpose){onboardPurpose=purpose;if(!approved)openAgePopup();else completeFlow()}return;
  }
  try{
   if(f.id==='onboard-form'){
@@ -1080,7 +1080,7 @@ function handleForm(f){
    else if(!Number.isInteger(prefs.radius)||prefs.radius<5||prefs.radius>50||prefs.radius%5!==0)error='Choose a distance between 5 and 50 miles.';
    else if(!prefs.rules)error='Please agree to the community rules.';
    if(error){$('#form-error').textContent=error;return}
-   approved=true;recordLegalAcceptance();completeFlow(true)
+   approved=true;recordLegalAcceptance();completeFlow()
   }else if(f.id==='chat-form'&&current){if(current.live){sendLiveChat(f);return}if(connectionPhase==='reconnecting'){notify('Wait for the connection to return.');return}
    const m=String(readFields(f).get('message')||'').trim().slice(0,300);if(!m)return;
    chat.push(...demoTransport.exchange(current,m));const input=f.elements?.namedItem?.('message');if(input)input.value='';render()
