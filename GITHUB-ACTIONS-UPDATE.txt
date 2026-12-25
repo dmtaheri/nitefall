@@ -1,0 +1,91 @@
+NITEFALL — AUTOMATED REGRESSION TESTING (GITHUB ACTIONS)
+======================================================
+
+Adds only a GitHub Actions workflow and a local test runner. Updates two
+older test fixtures to explicitly leave with reason 'next' when testing
+the skip preference. No production code, frontend, database, credentials,
+npm dependencies, admin dashboard, watchdog or server configuration changes.
+
+1. Extract this ZIP into the existing Git project root (where server.js,
+   package.json, package-lock.json, and .git live). Preserve .github.
+   The watchdog and ngrok do not need to be paused for this update.
+
+2. In PowerShell at the project root:
+   node scripts/Run-NitefallRegression.cjs
+   Expected: 35/35 checks passed.
+   With the existing npm dependencies installed, run:
+   node scripts/Run-NitefallRegression.cjs --transport
+   Expected: 38/38 checks passed. This adds real local Socket.IO transport
+   smoke tests (10 clients, click limits, disconnects/recovery).
+   These checks use temporary data folders, not your saved admin load results.
+   The production site can remain running.
+
+3. Confirm Git will include the workflow and the existing package lock:
+   git status
+   git ls-files package.json package-lock.json
+   Both package files must be tracked for npm ci on GitHub. If missing,
+   inspect and add the existing package.json and package-lock.json.
+   Do not upload .env files, private credentials, backups, or node_modules.
+
+   git add -- .github/workflows/nitefall-regression.yml scripts/Run-NitefallRegression.cjs test-chat.cjs test-matchmaking.cjs GITHUB-ACTIONS-UPDATE.txt
+   git diff --cached --stat
+   git commit -m "Add automated regression tests with GitHub Actions"
+   git push
+
+4. Visit your private GitHub repository and select Actions.
+   Select Nitefall regression tests, then the latest run.
+   Green: all checks completed. Red: open the failed step and inspect logs.
+   The job summary lists the JavaScript checks with status and duration.
+   The backup-retention PowerShell test is a separate step.
+   To rerun later use Actions > Nitefall regression tests > Run workflow.
+   If Actions is disabled, enable it in the repository's Actions settings
+   before expecting automatic results; do not change repository visibility.
+
+WHAT RUNS
+- A standard GitHub-hosted Ubuntu 24.04 runner, Node.js 24 LTS, existing
+  locked npm dependencies, npm install scripts disabled.
+- Pushes to main, pull requests targeting main, and manual dispatch.
+- All 35 isolated JavaScript test files (including the older root scripts).
+  Tests cover matchmaking, video signaling, chat, radius validation, session
+  auth, bans/blocks/reports, security, analytics, scheduler, admin APIs,
+  dependency audit handling, watchdog and accelerated behavior/endurance.
+- Three real WebSocket smoke workloads with 10 synthetic clients.
+- The isolated PowerShell backup retention fixture (PowerShell 7 on CI).
+- Explicit test inventory: adding a new standalone test requires classifying
+  it in the runner, to avoid silently running a live production test.
+- Each fixture has its own temporary home/app-data directory; only minimal
+  environment variables inherited, no PostgreSQL or Nitefall secrets.
+- Read-only checkout credentials, no deploy step, no workflow secrets,
+  no uploaded artifacts or npm caching. Superseded jobs are cancelled.
+- Five-minute job ceiling. No schedule, no matrix, no recurring paid jobs.
+  Failures propagate a nonzero exit status and a red GitHub workflow result.
+  Existing production deployment is NOT blocked/changed by this alone.
+
+COST
+The normal GitHub-hosted Linux runner consumes your included private-repo
+Actions allowance. It is not unlimited free capacity. Review your GitHub
+account's Billing > Budgets and alerts and cap paid Actions usage at $0
+(hard stop if applicable). This is a user account setting, not controlled
+by the workflow. If your allowance is exhausted, jobs may stop running.
+No dedicated runner, domain, paid CI integration or service required.
+See https://docs.github.com/en/billing/concepts/product-billing/github-actions
+and https://docs.github.com/en/billing/how-tos/set-up-budgets
+
+MANUAL / NOT COVERED
+- No actual production database, ngrok, SMS, user media, browser camera or
+  internet capacity measurements. No deployment or production server start.
+- tests/security-live.cjs requires the separately running local application;
+  intentionally not executed automatically.
+- Real 100-client stress and 15/30-minute endurance runs remain manual,
+  through the previously implemented Load Testing runner.
+- Scheduled Windows task installation/real Windows backup restoration still
+  require local testing. PowerShell backup-retention rule fixture only.
+
+VALIDATION
+35/35 JavaScript checks passed in a reconstructed project using your earlier
+ZIP updates on Node 24, including the updated two root test fixtures. YAML
+structure and fixed workflow triggers/permissions were validated.
+Your current private GitHub checkout and lockfile were not accessible from
+the authoring environment. Socket.IO and PowerShell were not installed here,
+so the first real transport/PowerShell CI run on GitHub still needs to be
+verified. The existing local production site and its results are unaffected.

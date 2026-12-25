@@ -1,0 +1,40 @@
+name: Nitefall regression tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# Testing only. No deploy, write token, production credentials or secrets.
+permissions:
+  contents: read
+
+# Superseded runs on the same branch/PR should not consume extra minutes.
+concurrency:
+  group: nitefall-regression-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  regression:
+    name: Regression checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 24 LTS
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install exact locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run isolated regression and transport checks
+        run: node scripts/Run-NitefallRegression.cjs --transport
+      - name: Verify backup retention rules
+        shell: pwsh
+        run: ./tests/backup-retention.ps1
