@@ -1,0 +1,57 @@
+NITEFALL - AUTOMATED POSTGRESQL INTEGRATION TESTS
+
+Extract this update into the existing project root. It adds only:
+  integration/session-baseline.sql
+  integration/postgres.cjs
+  POSTGRES-INTEGRATION-UPDATE.txt
+and updates .github/workflows/nitefall-regression.yml.
+
+No npm installations. No changes to the website, dashboard, server,
+watchdog, ngrok, your existing pgAdmin database, or your environment file.
+Do NOT run session-baseline.sql in pgAdmin.
+Do NOT run integration/postgres.cjs against your existing PostgreSQL.
+This test is intentionally restricted to a disposable hosted CI service.
+
+The existing standard Ubuntu job creates a PostgreSQL 18 container with a
+random host-mapped port. Its password is a test-only literal, not a real
+secret. The service is deleted at the end of the GitHub Actions job.
+No production backups, secrets, connection strings, or real records are
+accessed. The database must be empty and not contain Nitefall roles/schema.
+The initial session schema is reproduced from the original manual setup.
+The runner then executes the real checked-in report, block, ban, remove-
+fingerprints, admin, analytics, backup, and cleanup SQL twice and tests real
+role logins and app storage modules. This is a fresh-schema integration test,
+not an upgrade test against your live database. It uses PostgreSQL 18 as its
+test baseline; a different local major version is not tested here.
+
+Coverage (7 phases):
+- clean schema initialization, existing migrations executed twice
+- hashed session tokens, fixed expiry, resume/revoke, unique/check constraints
+- actual matchmaking report insert, durable symmetric blocks and constraints
+- moderator ban/lift, expired bans, review, real audit failure rollback
+- analytics writes, aggregates, deduplication, retention
+- protected session expiry cleanup, cascade, concurrent-write lock guard
+- least-privilege roles and read-only backup login
+
+The existing 38 regression checks, backup retention, and 5 Playwright tests
+are preserved. The new integration step uses the already-installed pg driver.
+No new dependencies or billable services. The same standard GitHub-hosted job
+runs the checks; included Actions minutes still apply. Keep your zero-dollar
+Actions spending limit.
+
+From PowerShell in the project root:
+  git status
+  git diff -- .github/workflows/nitefall-regression.yml
+  git add -- .github/workflows/nitefall-regression.yml integration POSTGRES-INTEGRATION-UPDATE.txt
+  git commit -m "Add automated PostgreSQL integration tests"
+  git push
+
+Visit https://github.com/dmtaheri/nitefall/actions and choose the latest run.
+Open Regression checks > Run real PostgreSQL integration checks.
+Expected: 7/7 checks passed (7 executed). The job summary lists each phase.
+If a test fails, inspect the failing step. Do not give CI access to your local
+PostgreSQL database or put production secrets in GitHub.
+
+Validated with actual PostgreSQL 18 on an isolated authoring test instance.
+The GitHub-hosted workflow and your repository's exact committed revision
+will be validated after the push.
