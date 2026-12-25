@@ -13,6 +13,7 @@ const { createAdminStore } = require('./admin-store');
 const { createAdminServer } = require('./admin-server');
 const { createAnalytics } = require('./analytics');
 const { createFridaySchedule } = require('./friday-schedule');
+const { createDatabaseCleanup } = require('./database-cleanup');
 const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
@@ -41,6 +42,7 @@ metricsPool.on('error',err=>console.error('Analytics connection error:',err.code
 const analytics=createAnalytics(metricsPool);
 const blocks = createBlockStore(pool);
 const bans = createBanStore(pool);
+const cleanup = createDatabaseCleanup(pool, blocks);
 const app = express();
 const server = http.createServer(app);
 const limits=createRateLimits();
@@ -183,6 +185,8 @@ async function start() {
     await pool.query('SELECT day FROM nitefall.analytics_daily LIMIT 0');
     await pool.query('SELECT day FROM nitefall.analytics_presence LIMIT 0');
     await pool.query('SELECT day FROM nitefall.analytics_regions LIMIT 0');
+    const cleanupCheck=await pool.query("SELECT has_function_privilege(current_user, 'nitefall.cleanup_expired_sessions()', 'EXECUTE') AS ready");
+    if(!cleanupCheck.rows[0]?.ready)throw Object.assign(new Error('Cleanup permission missing'),{code:'CLEANUP_SCHEMA_REQUIRED'});
     await blocks.load();
     await bans.refresh();
     // Refresh administrator changes without a restart. Do not overlap polls.
@@ -205,17 +209,18 @@ async function start() {
     const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep();locations.sweep()},5000);
     sample.unref();
     const schedulePoll=setInterval(publishSchedule,1000);schedulePoll.unref();
-    server.on('close', () => {clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);});
+    server.on('close', () => {clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);cleanup.stop();});
     let stopping=false;
     async function shutdown(){
         if(stopping)return;
         stopping=true;
         clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);
+        const pendingCleanup=cleanup.stop();
         const timeout=setTimeout(()=>process.exit(0),15000);timeout.unref();
         io.disconnectSockets(true);
         try{
             // Flush the previous batch, then any events from disconnects.
-            await analytics.flush();await analytics.flush();
+            await pendingCleanup;await analytics.flush();await analytics.flush();
         } finally {process.exit(0)}
     }
     process.once('SIGINT',shutdown);
@@ -229,6 +234,8 @@ async function start() {
         console.log('Backend location validation active');
         console.log('STUN-only connection diagnostics active (no TURN)');
         console.log('Friday scheduling active: 8–10 PM Eastern; private override off');
+        console.log('Automatic database cleanup active: startup and daily, 30 days after expiry');
+        cleanup.start();
         console.log(`Nitefall running at http://localhost:${PORT}`);
         startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
     });

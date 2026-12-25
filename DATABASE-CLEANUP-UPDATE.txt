@@ -1,0 +1,45 @@
+Nitefall automatic database cleanup (private test)
+==================================================
+Install after committing the backup and Friday scheduling updates.
+1. Stop Node. Perform a fresh backup if needed.
+2. Extract this archive over the existing project. It changes server.js and
+   blocks.js based on the Friday scheduling update; no frontend changes.
+3. Open nitefall in pgAdmin as postgres. Execute database-cleanup-setup.sql.
+   This adds indexes and a narrowly scoped SECURITY DEFINER function. It
+   does not remove records just by installing the migration.
+4. Execute the entire database-cleanup-test.sql in Query Tool. Look for a
+   PASS notice followed by ROLLBACK. This inserts fictional sessions and
+   tests actual SQL, then rolls back everything. If it errors, ROLLBACK
+   before continuing. Stop and investigate any unexpected result.
+5. Run node tests/database-cleanup.cjs and node tests/blocking.cjs.
+6. Restart using the existing secrets file. Look for:
+   Automatic database cleanup active: startup and daily, 30 days after expiry
+   Database cleanup: removed sessions=0 blocks=0
+   On startup (and each 24h after success), up to 500 sessions are processed
+   per batch. A full batch or busy/failed operation retries after an hour.
+   Node must be running; it catches up at the next startup. It uses the
+   normal app connection and a restricted operation, not a new password.
+   A brief lock protects reports/bans/audit/blocks against concurrent writes;
+   if busy, cleanup defers. No session identifiers are written to logs.
+   Stop Node if you need to pause cleanup.
+Policy:
+- Anonymous session credentials expire at 7 days as before.
+- Automatically remove sessions whose expiry was more than 30 days ago,
+  EXCEPT sessions linked to any report (pending or reviewed), any ban
+  (active, expired or lifted), or any moderation action. Blocks tied to
+  deleted sessions cascade; other existing blocks stay intact.
+- Reports, all bans and moderation history stay intact. The app's existing
+  daily analytics retention (42 Eastern calendar days) is unchanged.
+- Session links are deliberately preserved for safety review. This is a
+  provisional private-test policy; decide final safety/privacy/legal
+  retention, deletion requests and preservation procedures before launch.
+- Existing backups retain their own 14-day policy; a deleted row can still
+  exist in backup snapshots until those snapshots expire.
+To preview eligible count, as postgres:
+ SELECT count(*) FROM nitefall.sessions s
+ WHERE s.expires_at < now()-interval '30 days'
+ AND NOT EXISTS (SELECT 1 FROM nitefall.bans b WHERE b.session_id=s.id)
+ AND NOT EXISTS (SELECT 1 FROM nitefall.reports r WHERE
+     r.reporter_session_id=s.id OR r.reported_session_id=s.id)
+ AND NOT EXISTS (SELECT 1 FROM nitefall.moderation_actions a WHERE a.session_id=s.id);
+No public route triggers cleanup. No admin dashboard changes.

@@ -22,6 +22,16 @@ function createBlockStore(pool) {
             }
             ready = true;
         },
+        // The database deleted sessions that expired at least 30 days ago.
+        // Their cascaded block entries can no longer match any live session.
+        forgetExpiredSessions(ids) {
+            if (!ids.length) return;
+            const removed = new Set(ids.filter(valid).map(id => id.toLowerCase()));
+            for (const k of saved) {
+                const [a, b] = k.split(':');
+                if (removed.has(a) || removed.has(b)) saved.delete(k);
+            }
+        },
         isBlocked(a, b) {
             if (!valid(a) || !valid(b)) return false;
             if (!ready) return true; // Never match if initial DB load has not finished.
