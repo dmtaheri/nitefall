@@ -1,4 +1,5 @@
 'use strict';
+const {logEvent}=require('./event-log');
 
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 
@@ -119,6 +120,7 @@ function installSessions(app, io, pool, bans, limits) {
             });
             return res.status(201).json({ status: 'ready' });
         } catch (err) {
+            logEvent('session-operation-failed',err);
             console.error('Session database operation failed:', err.code || 'database-error');
             return res.status(503).json({ error: 'session-unavailable' });
         }
@@ -146,6 +148,7 @@ function installSessions(app, io, pool, bans, limits) {
             socket.data.sessionExpiresAt = new Date(session.expires_at).getTime();
             return next();
         } catch (err) {
+            logEvent('session-auth-failed',err);
             console.error('Session authentication failed:', err.code || 'database-error');
             return next(new Error('SESSION_UNAVAILABLE'));
         }

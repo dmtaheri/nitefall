@@ -1,3 +1,4 @@
+const {logEvent}=require('./event-log');
 const { randomUUID } = require('node:crypto');
 
 const waiting = new Map();
@@ -311,6 +312,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
             endBlockedPair(io, target.reporter, target.reported, analytics, connections);
             return 'blocked';
         } catch (err) {
+            logEvent('block-write-failed',err);
             console.error('Block storage failed:', err.code || 'database-error');
             return 'unavailable';
         }
@@ -355,6 +357,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
         } catch (err) {
             if (err.code === '23505') respond({ status: 'already-reported', blockStatus });
             else {
+                logEvent('report-write-failed',err);
                 console.error('Report storage failed:', err.code || 'database-error');
                 respond({ status: 'unavailable', blockStatus });
             }

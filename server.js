@@ -1,5 +1,10 @@
 'use strict';
 
+const {configureEventLog,logEvent,safeCode}=require('./event-log');
+const {createSystemHealth}=require('./system-health');
+const eventLog=configureEventLog();
+// Observe fatal exceptions without intercepting Node's normal shutdown.
+process.on('uncaughtExceptionMonitor',err=>logEvent('uncaught-exception',err));
 const express = require('express');
 const path = require('path');
 const http = require('http');
@@ -26,6 +31,7 @@ if (process.env.PGHOST !== '127.0.0.1' ||
     process.env.PGDATABASE !== 'nitefall' ||
     process.env.PGUSER !== 'nitefall_app' ||
     !process.env.PGPASSWORD) {
+    logEvent('startup-failed','configuration-error');
     console.error('Missing or unexpected local database configuration. Start with the Nitefall env file.');
     process.exit(1);
 }
@@ -36,10 +42,10 @@ const pool = new Pool({
     idleTimeoutMillis: 10000,
     statement_timeout: 5000
 });
-pool.on('error', err => console.error('Database connection error:', err.code || 'database-error'));
+pool.on('error', err => {logEvent('db-connection-error',err);console.error('Database connection error:',safeCode(err));});
 
 const metricsPool = new Pool({max:1,connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
-metricsPool.on('error',err=>console.error('Analytics connection error:',err.code||'database-error'));
+metricsPool.on('error',err=>{logEvent('analytics-connection-error',err);console.error('Analytics connection error:',safeCode(err));});
 const analytics=createAnalytics(metricsPool);
 const blocks = createBlockStore(pool);
 const bans = createBanStore(pool);
@@ -66,6 +72,13 @@ const io = new Server(server, {
     }
 });
 attachEngineSecurity(io,limits);
+const systemHealth=createSystemHealth({pool,stats:()=>registerMatchmaking.getStats(io),bansReady:()=>bans.isReady(),logger:eventLog});
+server.on('error',err=>{
+    logEvent('public-listener-error',err);
+    console.error('Public listener failed:',safeCode(err));
+    systemHealth.stop();
+    process.exit(1);
+});
 // Transport errors can be opaque across polling/WebSocket. Count only a
 // confirmed oversized WebSocket error, never guess from generic disconnects.
 io.engine.on('connection',conn=>{
@@ -125,7 +138,7 @@ function publishSchedule(force=false){
     return state;
 }
 io.on('connection', socket => {
-    console.log('Client connected:', socket.id);
+    console.log('Client connected');
 
     // Expiry is fixed, not extended on refresh. End the socket at expiry.
     const remaining = socket.data.sessionExpiresAt - Date.now();
@@ -146,7 +159,7 @@ io.on('connection', socket => {
     socket.on('disconnect', () => {
         analytics.observe(io.of('/').sockets);
         clearTimeout(expiry);
-        console.log('Client disconnected:', socket.id);
+        console.log('Client disconnected');
     });
 });
 
@@ -160,22 +173,24 @@ async function startPrivateAdmin() {
     const adminPool = new Pool({host:'127.0.0.1',port:Number(process.env.PGPORT||5432),
         database:'nitefall',user:'nitefall_moderator',password:dbPassword,max:3,
         connectionTimeoutMillis:5000,idleTimeoutMillis:10000,statement_timeout:5000});
-    adminPool.on('error', err=>console.error('Admin database connection error:',err.code||'database-error'));
+    adminPool.on('error', err=>{logEvent('admin-db-error',err);console.error('Admin database connection error:',safeCode(err));});
     try {
         // Validate distinct credentials and restricted schema without exposing tokens.
         await adminPool.query('SELECT id, last_seen_at FROM nitefall.sessions LIMIT 0');
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true));
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot());
         const privateServer=createAdminServer({password,store});
         privateServer.on('error',err=>{
-            console.error('Private admin listener unavailable:',err.code||'listener-error');
+            logEvent('admin-listener-error',err);
+            console.error('Private admin listener unavailable:',safeCode(err));
             adminPool.end().catch(()=>{});
         });
-        privateServer.listen(3001,'127.0.0.1',()=>console.log('Private admin dashboard: http://127.0.0.1:3001 (local computer only)'));
+        privateServer.listen(3001,'127.0.0.1',()=>{logEvent('admin-started');console.log('Private admin dashboard: http://127.0.0.1:3001 (local computer only)');});
     } catch(err) {
-        console.error('Private admin unavailable:',err.code||err.message);
+        logEvent('admin-start-failed',err);
+        console.error('Private admin unavailable:',safeCode(err));
         await adminPool.end().catch(()=>{});
     }
 }
@@ -212,7 +227,8 @@ async function start() {
             enforceBans(io, bans);
             await revalidateConnectedSessions(io,pool);
         } catch (err) {
-            console.error('Ban/session enforcement unavailable:', err.code || 'database-error');
+            logEvent('restriction-enforcement-failed',err);
+            console.error('Ban/session enforcement unavailable:',safeCode(err));
             // Fail closed: no new matching while the restriction store is unavailable.
             io.disconnectSockets(true);
         } finally { polling = false; }
@@ -223,19 +239,20 @@ async function start() {
     const sample=setInterval(()=>{analytics.observe(io.of('/').sockets);analytics.flush();limits.sweep();locations.sweep()},5000);
     sample.unref();
     const schedulePoll=setInterval(publishSchedule,1000);schedulePoll.unref();
-    server.on('close', () => {clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);cleanup.stop();});
+    server.on('close', () => {clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);cleanup.stop();systemHealth.stop();});
     let stopping=false;
     async function shutdown(){
         if(stopping)return;
         stopping=true;
         clearInterval(poll);clearInterval(sample);clearInterval(schedulePoll);
         const pendingCleanup=cleanup.stop();
+        systemHealth.stop();
         const timeout=setTimeout(()=>process.exit(0),15000);timeout.unref();
         io.disconnectSockets(true);
         try{
             // Flush the previous batch, then any events from disconnects.
             await pendingCleanup;await analytics.flush();await analytics.flush();
-        } finally {process.exit(0)}
+        } finally {logEvent('server-stopped');process.exit(0)}
     }
     process.once('SIGINT',shutdown);
     process.once('SIGTERM',shutdown);
@@ -250,13 +267,17 @@ async function start() {
         console.log('STUN-only connection diagnostics active (no TURN)');
         console.log('Friday scheduling active: 8–10 PM Eastern; private override off');
         console.log('Automatic database cleanup active: startup and daily, 30 days after expiry');
+        logEvent('server-started');
         cleanup.start();
+        systemHealth.start();
+        console.log('System health monitoring active: 30-second samples, 14-day bounded event logs');
         console.log(`Nitefall running at http://localhost:${PORT}`);
-        startPrivateAdmin().catch(()=>console.error('Private admin startup failed.'));
+        startPrivateAdmin().catch(err=>{logEvent('admin-start-failed',err);console.error('Private admin startup failed.');});
     });
 }
 start().catch(async err => {
-    console.error('Database startup check failed:', err.code || 'database-error');
+    logEvent('startup-failed',err);
+    console.error('Database startup check failed:',safeCode(err));
     await pool.end().catch(() => {});
     await metricsPool.end().catch(()=>{});
     process.exitCode = 1;

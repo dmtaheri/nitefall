@@ -1,4 +1,5 @@
 'use strict';
+const {logEvent}=require('./event-log');
 const {performance}=require('node:perf_hooks');
 const {requestContext,allowedSocketRequest}=require('./sessions');
 const commonHeaders=Object.freeze({
@@ -158,7 +159,7 @@ function genericHttpError(err,req,res,next){
     // Error internals stay off the wire; do not log supplied request paths or data.
     if(res.headersSent)return next(err);
     const safe=Number.isInteger(err?.status)&&[400,403,404,413,415,416].includes(err.status)?err.status:500;
-    if(safe===500)console.error('Public HTTP request failed');
+    if(safe===500){logEvent('public-http-error',err);console.error('Public HTTP request failed');}
     return res.status(safe).json({error:safe===500?'service-unavailable':'request-rejected'});
 }
 module.exports={commonHeaders,publicHeaders,publicRequest,duplicateSensitiveHeaders,bodyDeclared,transportAllowed,attachEngineSecurity,validPacket,attachPacketSecurity,revalidateConnectedSessions,genericHttpError};

@@ -7,6 +7,7 @@ const tabs={
  schedule:['Schedule','Friday matchmaking availability and private testing'],
  connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits and recent rejected activity'],
+ 'system-health':['System Health','Server resources, database, backups and operational events'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
  bans:['Bans','Manage temporary and indefinite session restrictions'],
@@ -46,6 +47,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(tab==='security')loadSecurity();
  if(tab==='connections')loadConnections();
  if(tab==='schedule')loadSchedule();
+ if(tab==='system-health')loadSystemHealth();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
 function banStatus(row){return row.active?pill('Active','bad'):pill(row.lifted_at?'Lifted':'Expired','good')}
@@ -80,7 +82,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{if(activeTab==='system-health'){await loadSystemHealth();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -213,6 +215,67 @@ async function loadSecurity(){
  const ticket=++securityTicket,session=generation;
  try{const result=await api('security');if(ticket===securityTicket&&session===generation&&activeTab==='security')renderSecurity(result)}
  catch(e){if(ticket===securityTicket&&session===generation)$('security-status').textContent='Security data unavailable. '+e.message}
+}
+let healthTicket=0;
+function healthBytes(n){
+ if(n==null||!Number.isFinite(n))return '—';
+ if(n<1024)return n+' B';
+ const units=['KiB','MiB','GiB','TiB'];let value=n/1024,i=0;
+ while(value>=1024&&i<units.length-1){value/=1024;i++}
+ return value.toFixed(value>=10?1:2)+' '+units[i];
+}
+function healthUptime(n){
+ if(n==null)return '—';
+ const day=Math.floor(n/86400),hour=Math.floor(n/3600)%24,min=Math.floor(n/60)%60;
+ return (day?day+'d ':'')+hour+'h '+min+'m';
+}
+function renderSystemHealth(r){
+ const sys=r.system||{},db=r.database||{},backup=r.backup||{},logs=r.logs||{},live=r.live||{};
+ const root=$('health-metrics');root.replaceChildren();
+ const ramPct=sys.ramTotalBytes?Math.round(sys.ramUsedBytes/sys.ramTotalBytes*100):null;
+ const cards=[
+  ['Server uptime',healthUptime(sys.uptimeSeconds),'Node process · Started '+dt(r.startedAt)],
+  ['CPU usage',sys.cpuPercent==null?'—':sys.cpuPercent+'%','Host-wide sample, all logical cores'],
+  ['System RAM',ramPct==null?'—':ramPct+'%',healthBytes(sys.ramUsedBytes)+' of '+healthBytes(sys.ramTotalBytes)],
+  ['Node memory',healthBytes(sys.nodeRssBytes),'Resident memory · Heap '+healthBytes(sys.nodeHeapBytes)],
+  ['PostgreSQL',db.status==='online'?'Online':db.status==='checking'?'Checking…':'Unavailable',r.restrictionReady?'Restriction store ready':'Restriction store unavailable'],
+  ['Database response',db.latencyMs==null?'—':db.latencyMs+' ms','Size probe, including connection wait'],
+  ['Database size',healthBytes(db.sizeBytes),'Current Nitefall database, on disk'],
+  ['Connected browsers',fmt(live.connectedBrowsers),fmt(live.onlineSessions)+' distinct authenticated sessions'],
+  ['Active conversations',fmt(live.conversations),fmt(live.waiting)+' searching now'],
+  ['Backup storage',healthBytes(backup.bytes),fmt(backup.archives)+' completed dump/checksum pairs'],
+  ['Recorded errors',fmt(logs.errors),fmt(logs.warnings)+' warnings · retained log window'],
+  ['Log storage',healthBytes(logs.bytes),fmt(logs.files)+' daily log files']
+ ];
+ for(const [name,value,note] of cards){const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card)}
+ const age=r.sampledAt?Math.max(0,Math.round((Date.parse(r.timestamp)-Date.parse(r.sampledAt))/1000)):null;
+ $('health-status').textContent=age==null?'Collecting initial sample…':(age>90?'Sample may be stale · ':'')+'Sampled '+dt(r.sampledAt)+' · Every '+r.sampleIntervalSeconds+' seconds · Host CPU is an interval average';
+ const statuses={ready:'Ready',stale:'Overdue',failed:'Last attempt failed',started:'Last attempt started; no result recorded',missing:'Latest successful archive missing',unknown:'No recent success recorded','not-configured':'Not found',unavailable:'Unavailable',checking:'Checking…'};
+ table('health-backups',['Check','Result'],[
+  ['Backup status',pill(statuses[backup.status]||'Unknown',backup.status==='ready'?'good':backup.status==='failed'||backup.status==='missing'?'bad':'warn')],
+  ['Last success',dt(backup.latestSuccess)],
+  ['Last attempt',dt(backup.latestAttempt)],
+  ['Last failure',dt(backup.latestFailure)],
+  ['Latest success file pair',backup.latestSuccess?(backup.latestFilePresent?'Present':'Not found'):'—'],
+  ['14-day retention',backup.retentionEnabled?'Enabled':backup.status==='checking'?'Checking…':'Not enabled or not found'],
+  ['Inventory',backup.inventoryLimited?'Limited to newest 1,000 dumps':'Completed file pairs']
+ ]);
+ const c=logs.latestCleanup;
+ table('health-cleanup',['Check','Result'],[
+  ['Last recorded cleanup',c?dt(c.time):'No event recorded in retention window'],
+  ['Result',c?pill(c.event==='cleanup-success'?'Completed':'Deferred',c.event==='cleanup-success'?'good':'warn'):'—'],
+  ['Sessions removed',c?.event==='cleanup-success'?fmt(c.sessions):'—'],
+  ['Blocks removed',c?.event==='cleanup-success'?fmt(c.blocks):'—'],
+  ['Deferred code',c?.event==='cleanup-deferred'?c.code:'—']
+ ]);
+ $('health-log-note').textContent='Storage: '+label(logs.status)+' · '+(logs.retentionDays||14)+' UTC days · 1 MiB/day cap · '+fmt(logs.suppressed)+' suppressed since Node start · Last recorded error '+dt(logs.lastError);
+ table('health-events',['Time','Level','Event','Code / details'],(logs.recent||[]).map(x=>[dt(x.time),pill(label(x.level),x.level==='error'?'bad':x.level==='warn'?'warn':'good'),label(x.event),x.event==='cleanup-success'?fmt(x.sessions)+' sessions, '+fmt(x.blocks)+' blocks':x.code||'—']));
+}
+async function loadSystemHealth(){
+ if(!csrf||activeTab!=='system-health')return;
+ const ticket=++healthTicket,session=generation;
+ try{const result=await api('system-health');if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){renderSystemHealth(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
+ catch(e){if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){$('health-status').textContent='System health unavailable. Data may be stale. '+e.message;$('updated').textContent='Refresh failed'}}
 }
 $('login-form').addEventListener('submit',async e=>{
  e.preventDefault();const submit=e.currentTarget.querySelector('button');submit.disabled=true;$('login-error').textContent='';

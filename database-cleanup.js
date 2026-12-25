@@ -1,4 +1,5 @@
 'use strict';
+const {logEvent}=require('./event-log');
 const HOUR=60*60*1000;
 const DAY=24*HOUR;
 const SQL='SELECT sessions_deleted, blocks_deleted, deleted_session_ids FROM nitefall.cleanup_expired_sessions()';
@@ -27,11 +28,13 @@ function createDatabaseCleanup(pool,blocks,{
                 // A full batch suggests backlog; continue next hour, not in a tight loop.
                 due=now()+(row.sessions_deleted===500?HOUR:DAY);
                 const counts={sessions:row.sessions_deleted,blocks:row.blocks_deleted};
+                logEvent('cleanup-success',null,counts);
                 log('Database cleanup: removed sessions='+counts.sessions+' blocks='+counts.blocks);
                 return counts;
             }catch(err){
                 due=now()+HOUR;
                 const code=typeof err?.code==='string'&&/^[A-Z0-9_]{1,40}$/.test(err.code)?err.code:'database-error';
+                logEvent('cleanup-deferred',code);
                 onError(code);
                 return null;
             }

@@ -1,4 +1,5 @@
 'use strict';
+const {logEvent}=require('./event-log');
 const http=require('node:http');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -104,6 +105,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
             if(req.method==='GET'&&route==='/api/schedule')return json(res,200,await store.schedule());
             if(req.method==='GET'&&route==='/api/connections')return json(res,200,await store.connections());
+            if(req.method==='GET'&&route==='/api/system-health')return json(res,200,await store.systemHealth());
             if(req.method==='GET'&&route==='/api/security')return json(res,200,await store.security());
             if(req.method==='GET'&&route==='/api/overview')return json(res,200,await store.overview());
             if(req.method==='GET'&&/^\/api\/analytics\?days=(7|30)$/.test(route))return json(res,200,await store.analytics(Number(route.split('=')[1])));
@@ -124,7 +126,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now}){
             return json(res,200,await store[operations[route]](data));
         }catch(err){
             if(err.status&&[400,404,409,413].includes(err.status)){if(err.status===413)res.setHeader('Connection','close');return json(res,err.status,{error:err.message});}
-            console.error('Admin operation failed:',err.code||'internal-error');return json(res,503,{error:'Dashboard database or service unavailable.'});
+            logEvent('admin-operation-failed',err);console.error('Admin operation failed:',err.code||'internal-error');return json(res,503,{error:'Dashboard database or service unavailable.'});
         }
     });
     server.requestTimeout=15000;

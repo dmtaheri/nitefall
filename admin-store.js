@@ -8,7 +8,7 @@ const statuses = new Set(['pending','dismissed','actioned']);
 const active = 'lifted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW())';
 function problem(status,message){return Object.assign(new Error(message),{status});}
 
-function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, schedule, onScheduleChange){
+function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, schedule, onScheduleChange, healthSnapshot){
     async function transaction(fn){
         const client=await pool.connect();
         try { await client.query('BEGIN');const result=await fn(client);await client.query('COMMIT');return result; }
@@ -23,6 +23,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
         analytics(days){return readAnalytics(pool,days)},
         security(){return securitySnapshot()},
         connections(){return connectionSnapshot()},
+        systemHealth(){return healthSnapshot()},
         schedule(){return schedule.snapshot()},
         setSchedule(data){
             if(typeof data?.enabled!=='boolean'||Object.keys(data).length!==1)throw problem(400,'Choose a valid test override.');

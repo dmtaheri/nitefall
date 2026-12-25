@@ -1,4 +1,5 @@
 'use strict';
+const {logEvent}=require('./event-log');
 // Server-observed metrics only. No payloads, IPs, coordinates, raw UA or media persisted.
 const {performance}=require('node:perf_hooks');
 const dayFormat=new Intl.DateTimeFormat('en-CA',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -17,7 +18,7 @@ function deviceFor(ua){
     return /mobile|android|iphone|ipad|ipod/i.test(ua)?'mobile':/windows|macintosh|linux|cros/i.test(ua)?'desktop':'unknown';
 }
 function blank(day){return {day,peak_online:0,matched_searches:0,abandoned_searches:0,wait_ms:0,matches:0,ended_matches:0,match_ms:0}}
-function createAnalytics(pool,{now=Date.now,mono=()=>performance.now(),onError=err=>console.error('Analytics write failed:',err.code||'database-error')}={}){
+function createAnalytics(pool,{now=Date.now,mono=()=>performance.now(),onError=err=>{logEvent('analytics-write-failed',err);console.error('Analytics write failed:',err.code||'database-error')}}={}){
     let days=new Map(),presence=new Map(),regions=new Map(),inFlight=null;
     let lastPrune=null;
     const searches=new Map(),matches=new Map();

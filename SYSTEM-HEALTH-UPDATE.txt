@@ -1,0 +1,43 @@
+NITEFALL — SYSTEM HEALTH UPDATE
+==============================
+Apply after the security hardening update. Stop Node before extracting.
+Extract this ZIP into the existing project root (where server.js is located).
+No npm dependencies, new environment variables, or SQL migrations required.
+The public frontend is unchanged.
+
+Tests from the project folder:
+  node tests/system-health.cjs
+  node tests/admin.cjs
+  node tests/security-hardening.cjs
+
+Start in PowerShell:
+  $envFile = "$HOME\Documents\Nitefall-Secrets\nitefall.env"
+  node "--env-file=$envFile" server.js
+
+Open http://127.0.0.1:3001/ directly on your Windows computer.
+Log in with your existing administrator credentials and select System Health.
+Allow about 30 seconds for CPU and other metrics to update. Use Refresh.
+Confirm database status, database size, backup status, recent events, and
+live connection counts. Open another Nitefall browser to test the counts.
+
+Server logs (outside Git):
+  Get-ChildItem "$env:LOCALAPPDATA\Nitefall\ServerLogs"
+  Get-Content (Get-ChildItem "$env:LOCALAPPDATA\Nitefall\ServerLogs" -Filter "nitefall-*.log" | Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName -Tail 20
+
+Restart Node and confirm recent events are retained. Logs use UTC date
+filenames, 14 calendar days of retention, 1 MiB per day, and a 10-second
+per-event error sampling interval. Only fixed event names, safe error codes,
+timestamps and selected aggregate counts are stored; no chat content, raw
+exceptions, client IPs, session IDs or secrets. Logs are not encrypted.
+Sampling/caps mean this is not an exhaustive forensic log.
+
+Backup status is based on the existing local backup inventory and backup log.
+It checks for matching archive and metadata files, not the current archive
+checksum or restorability. Continue regular manual restoration testing.
+DB response time includes pool wait and the database size query.
+CPU/RAM refer to the host; Node memory is shown separately.
+This monitoring runs within Node; if Node stops, the dashboard also stops.
+If startup fails, examine server logs. No independent uptime alerts yet.
+The included failure tests use mock database responses and temporary files,
+not the real database. No live Windows/PostgreSQL test was run by the author.
+Keep the admin port local-only. Do not expose it through ngrok.
