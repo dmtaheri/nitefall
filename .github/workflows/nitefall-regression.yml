@@ -51,6 +51,8 @@ jobs:
         run: node scripts/Run-NitefallRegression.cjs --transport
       - name: Verify production backup safety
         run: node integration/production-backup-test.cjs
+      - name: Verify database migration safety
+        run: node integration/database-migrations-test.cjs
       - name: Verify production alert safety
         run: node integration/production-alerts-test.cjs
       - name: Verify release management safety
@@ -71,3 +73,8 @@ jobs:
           NITEFALL_CI_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
           NITEFALL_CI_DATABASE_MODE: disposable-postgres
         run: node integration/postgres.cjs
+      - name: Verify real PostgreSQL migration transactions
+        env:
+          NITEFALL_CI_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
+          NITEFALL_CI_DATABASE_MODE: disposable-postgres
+        run: node integration/database-migrations-postgres.cjs

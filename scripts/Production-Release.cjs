@@ -47,6 +47,10 @@ function verifyCI(sha) {
   const list=JSON.parse(run('gh',['run','list',...args,'--workflow','nitefall-regression.yml','--branch','main','--commit',sha,'--limit','20','--json','databaseId,headSha,headBranch,status,conclusion,event,createdAt'],{quiet:true}).stdout);
   const id=approvedRun(list,sha);
   const details=JSON.parse(run('gh',['run','view',String(id),...args,'--json','headSha,status,conclusion,jobs'],{quiet:true}).stdout);
+  // Migration-capable releases must have executed both migration checks, not merely a green workflow.
+  const manifest=run('git',['cat-file','-e',sha+':db-migrations'],{allowFailure:true,quiet:true});
+  if(manifest.status===0)require(path.join(dev,'database-migrations.js')).verifyMigrationChecks(details);
+  else if(manifest.status!==128)throw Error('Unable to verify candidate migration manifest');
   verifyRunDetail(details,sha);
   if(!Number.isSafeInteger(id)||id<1)throw Error('Invalid CI run identity');
   const proofDir=path.join(deployments,'CI');
@@ -64,9 +68,9 @@ function resolveRemote(request){
     throw Error('Requested commit is not on fetched origin/main');
   verifyCI(sha);return sha;
 }
-function checkSchema(from,to){
-  const diff=run('git',['diff','--name-only','--no-renames','-z',from,to],{quiet:true}).stdout.split('\0').filter(Boolean);
-  if(schemaChanged(diff))throw Error('SQL or schema changes found; automatic code-only deployment refused. Review migrations and back up production separately.');
+function checkSchema(from,to,rollback=false){
+  const diff=run('git',['diff','--name-status','--no-renames','-z',from,to],{quiet:true}).stdout;
+  require(path.join(dev,'database-migrations.js')).schemaDiffAllowed(diff,{rollback,schemaChanged});
 }
 function prepare(sha) {
   const target=release(sha,'release'),dir=dirFor(target);
@@ -173,7 +177,8 @@ async function main(){
   if(!['https://github.com/'+repo+'.git','https://github.com/'+repo,'git@github.com:'+repo+'.git'].includes(url))throw Error('Unexpected Git origin');
   if(git(['branch','--show-current'])!=='main')throw Error('Run this command from the development main checkout');
   const [action='status',request,...rest]=process.argv.slice(2);
-  if(!['status','start','deploy','rollback','test-rollback','recover'].includes(action)||rest.length||(!['deploy','test-rollback'].includes(action)&&request))throw Error('Use status | start | deploy [main|full SHA] | rollback | test-rollback [main|full SHA] | recover');
+  const approveMigrations=action==='deploy'&&rest.length===1&&rest[0]==='--migrate';
+  if(!['status','start','deploy','rollback','test-rollback','recover'].includes(action)||(rest.length&&!approveMigrations)||(!['deploy','test-rollback'].includes(action)&&request))throw Error('Use status | start | deploy [main|full SHA] [--migrate] | rollback | test-rollback [main|full SHA] | recover');
   safePath(prod);safePath(data);safePath(secrets);
   fs.mkdirSync(deployments,{recursive:true});fs.mkdirSync(releases,{recursive:true});
   safePath(deployments);safePath(releases);
@@ -222,12 +227,20 @@ async function main(){
       catch(e){note(s,'deployment-preflight-failed',sha);persist(s);throw e;}
     }else if(action==='rollback'){
       if(!s.previous)throw Error('No previous healthy release is recorded');
-      target=s.previous;verifyCheckout(dirFor(target),target.sha);checkSchema(s.active.sha,target.sha);
+      target=s.previous;verifyCheckout(dirFor(target),target.sha);checkSchema(s.active.sha,target.sha,true);
     }else target=s.active;
   }
   if(quitting)return;
   if(action==='deploy'||action==='rollback'){note(s,action==='deploy'?'deployment-requested':'manual-rollback-requested',target.sha);persist(s);}
   await startDb();
+  // Only the explicitly invoked local release controller may ever access DDL credentials.
+  // A normal watchdog restart launches the confirmed release with the already-applied schema.
+  if(!supervised){
+    try {
+      const {runProductionMigrations}=require(path.join(dev,'scripts','production-db-migrations.cjs'));
+      await runProductionMigrations({target,project:dirFor(target),productionRoot:prod,dataDirectory:data,secret:path.join(path.dirname(secrets),'postgres-admin.env'),action,approve:approveMigrations,run,writeState,childEnv,cancelled:()=>quitting});
+    }catch(e){note(s,'deployment-preflight-failed',target.sha);persist(s);throw e;}
+  }
   let result;
   if(supervised){
     // An ordinary restart never changes the approved active release or retries a different release.

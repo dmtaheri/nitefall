@@ -44,10 +44,23 @@ async function main(){
   const fn=source.slice(source.indexOf('function verifyCI('),source.indexOf('function resolveRemote('));
   let conclusion='failure';
   const steps=['Run isolated regression and transport checks','Verify backup retention rules','Run real-browser end-to-end checks','Run real PostgreSQL integration checks'];
-  const ctx=vm.createContext({fs,path,deployments:dir,repo:'dmtaheri/nitefall',approvedRun,verifyRunDetail,writeState,safePath:p=>assert.ok(fs.lstatSync(p).isDirectory()),console:{log(){}},run:(_exe,args)=>({stdout:JSON.stringify(args[1]==='list'?[{headSha:a,headBranch:'main',event:'push',status:'completed',conclusion:'success',databaseId:42}]:{headSha:a,status:'completed',conclusion,jobs:[{name:'Regression checks',conclusion:'success',steps:steps.map(name=>({name,conclusion:'success'}))}]})})});
+  let migrationManifest=false,migrationConclusion='skipped';
+  const migrationSteps=['Verify database migration safety','Verify real PostgreSQL migration transactions'];
+  const ctx=vm.createContext({fs,path,dev:root,require,deployments:dir,repo:'dmtaheri/nitefall',approvedRun,verifyRunDetail,writeState,safePath:p=>assert.ok(fs.lstatSync(p).isDirectory()),console:{log(){}},run:(exe,args)=>{
+   if(exe==='git'&&args[0]==='cat-file')return {status:migrationManifest?0:128,stdout:''};
+   if(args[1]==='list')return {stdout:JSON.stringify([{headSha:a,headBranch:'main',event:'push',status:'completed',conclusion,databaseId:42}])};
+   return {stdout:JSON.stringify({headSha:a,status:'completed',conclusion:'success',jobs:[{name:'Regression checks',conclusion:'success',steps:[...steps.map(name=>({name,conclusion:'success'})),...migrationSteps.map(name=>({name,conclusion:migrationConclusion}))]}]})};
+  }});
   vm.runInContext(fn,ctx);
   assert.throws(()=>vm.runInContext('verifyCI("'+a+'")',ctx));assert.equal(read().previous.ci.status,'not-recorded');
   conclusion='success';vm.runInContext('verifyCI("'+a+'")',ctx);assert.equal(read().previous.ci.runId,42);
+  migrationManifest=true;
+  fs.unlinkSync(path.join(ciDir,a+'.json'));
+  assert.throws(()=>vm.runInContext('verifyCI("'+a+'")',ctx),/migration-ci-checks-required/);
+  assert.equal(read().previous.ci.status,'not-recorded');
+  migrationConclusion='success';
+  vm.runInContext('verifyCI("'+a+'")',ctx);
+  assert.equal(read().previous.ci.runId,42);
   const transitionState={...emptyState(),active:release(a,'baseline')};
   await transition({state:transitionState,target:release(b,'release'),persist(){},launch:async r=>r,ready:async()=>{},stop:async()=>{}});
   assert.equal(transitionState.history.at(-1).event,'release-healthy');

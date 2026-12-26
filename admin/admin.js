@@ -372,6 +372,43 @@ async function loadReleases(){
  catch(e){if(ticket===releaseTicket&&session===generation&&activeTab==='releases'){renderReleases({status:'unavailable'});$('updated').textContent='Refresh failed'}}
 }
 let loadTestTicket=0;
+let migrationTicket=0;
+function migrationPanel(){
+ if($('migration-status'))return;
+ const section=element('section',undefined,'panel'),head=element('div',undefined,'panel-head');
+ head.append(element('h2','Database migrations'));section.append(head);
+ const status=element('p','Loading migration status…','panel-note');status.id='migration-status';status.setAttribute('role','status');section.append(status);
+ const summary=element('div',undefined,'metrics');summary.id='migration-metrics';section.append(summary);
+ const history=element('div',undefined,'table-wrap');history.id='migration-history';section.append(history);
+ const pending=element('div',undefined,'table-wrap');pending.id='migration-pending';section.append(pending);
+ section.append(element('p','Applied versions are recorded in PostgreSQL. Code rollback retains compatible additive schema changes. Migration operations remain terminal-only.','panel-note'));
+ $('releases').append(section);
+}
+function renderMigrations(r){
+ migrationPanel();
+ const status={'up-to-date':'Up to date','not-initialized':'Not initialized','pending':'Pending migrations','compatible-ahead':'Database ahead · Compatible additive changes retained','checksum-mismatch':'Checksum mismatch · Deployment blocked','unavailable':'Migration status unavailable','not-applicable':'Production only · Development is intentionally isolated.'};
+ $('migration-status').textContent=status[r.status]||'Migration status unavailable';
+ const root=$('migration-metrics');root.replaceChildren();
+ const applied=r.applied||[],pending=r.pending||[],a=r.attempt;
+ if(r.status!=='not-applicable'){
+  const cards=[['Schema version',r.initialized?String(applied[0]?.version??0).padStart(4,'0'):'—',r.initialized?'Baseline registered':'Baseline not registered'],['Pending migrations',r.status==='unavailable'||r.status==='checksum-mismatch'?'—':String(pending.length),'For this release checkout'],['Last migration check',a?label(a.status):'Not recorded',a?dt(a.updatedAt):'No attempt recorded']];
+  for(const [name,value,note] of cards){const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card)}
+  if(a?.code)$('migration-status').textContent+=' · Last check: '+label(a.code);
+  if(a?.sha)$('migration-status').textContent+=' · Commit '+a.sha.slice(0,12);
+ }
+ table('migration-history',['Version','Migration','Applied at','Commit','Checksum','Pre-migration backup'],applied.map(x=>[String(x.version).padStart(4,'0'),x.name,dt(x.appliedAt),idCell(x.releaseSha.slice(0,12)),idCell(x.checksum.slice(0,12)),x.backup]));
+ table('migration-pending',['Version','Pending migration','Checksum'],pending.map(x=>[String(x.version).padStart(4,'0'),x.name,idCell(x.checksum.slice(0,12))]));
+ $('migration-pending').hidden=pending.length===0;
+}
+async function loadMigrations(){
+ if(!csrf||activeTab!=='releases')return;
+ migrationPanel();const ticket=++migrationTicket,session=generation;
+ try{const r=await api('migrations');if(ticket===migrationTicket&&session===generation&&activeTab==='releases')renderMigrations(r)}
+ catch(e){if(ticket===migrationTicket&&session===generation&&activeTab==='releases')renderMigrations({status:'unavailable'})}
+}
+const loadReleaseJournal=loadReleases;
+loadReleases=async function(){await Promise.all([loadReleaseJournal(),loadMigrations()])};
+
 function renderLoadTests(result){
  const latest=result.latest,stages=latest?.stages||[],last=stages.at(-1),max=stages.length?Math.max(...stages.map(s=>s.peakOnline)):null;
  const names={'not-run':'No load test recorded',running:'Test running',completed:'Workload completed',partial:'Partial result',failed:'Test failed',cancelled:'Test cancelled',interrupted:'Test interrupted',unavailable:'Results unavailable'};

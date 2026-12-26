@@ -1,0 +1,87 @@
+NITEFALL — Production database migration management
+==================================================
+Prerequisites: previous production deployment, PostgreSQL backup/restore,
+watchdog, Release Management and Alerts updates applied and committed.
+No paid services or new npm dependencies. Public frontpage unchanged.
+
+1. In your DEVELOPMENT repository, extract this archive and run:
+   node scripts/Apply-DatabaseMigrations.cjs
+   node integration/database-migrations-test.cjs
+   node integration/release-management-test.cjs
+   node integration/production-alerts-test.cjs
+   node integration/production-backup-test.cjs
+   node integration/production-lock-recovery-test.cjs
+   node integration/production-watchdog-test.cjs
+   node tests/production-release.cjs
+   git diff --check
+
+   The patch script validates the expected source anchors before writing and
+   can be rerun. Do not force changes if the anchor check fails.
+   Keep production running during these checks. They use disposable fixtures.
+
+2. Review git status/diff, commit the intended changes and push main.
+   Wait for the entire exact-commit GitHub Actions workflow to pass,
+   including both new migration checks. The PostgreSQL migration transaction
+   test is CI-only and uses the existing temporary PostgreSQL service.
+   It must never be pointed at development or production on your PC.
+
+3. Pause the production watchdog:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+   Wait for Status to show paused, controller lock False, and childPid null.
+   Verify ports 3100, 3101, and 55432 are not listening:
+   Get-NetTCPConnection -LocalPort 3100,3101,55432 -State Listen -ErrorAction SilentlyContinue
+
+4. In the development repository, use your existing GitHub CLI authorization
+   (never paste your token into chat, shell command history, or Git):
+   node scripts/Production-Release.cjs deploy main --migrate
+
+   This first migration-enabled release creates version 0000_baseline only,
+   after producing and independently verifying a fresh production backup.
+   No existing application table or data is altered. The migration ledger is
+   a new PostgreSQL table and two existing roles receive read-only access.
+   Expect backup verification, migration status, and RELEASE HEALTHY.
+   Stop if any check fails. Existing release remains confirmed; the controller
+   shuts down its database on a preflight failure. Inspect before resuming.
+   Never clear a live controller lock.
+
+5. Check http://127.0.0.1:3101 → Release Management → Database migrations.
+   Expected: Up to date, version 0000, zero pending migrations,
+   last migration attempt Applied, and baseline history with commit, checksum,
+   timestamp and backup archive. This is a read-only private admin view.
+   In development the section explicitly says Production only.
+
+6. Ctrl+C in the deployment window and wait for full shutdown. Once the
+   controller lock is False, resume the production watchdog:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
+   Confirm status and Invoke-RestMethod http://localhost:3100/api/health.
+   No watchdog reinstall is required. The watchdog only starts the confirmed
+   application release; it never applies schema changes or needs DDL credentials.
+
+Future releases:
+- Normal code-only deployment: node scripts/Production-Release.cjs deploy main
+- A release with pending approved migration files:
+  node scripts/Production-Release.cjs deploy main --migrate
+- Add contiguous numbered files in db-migrations; see its README.
+- Every pending batch requires a fresh checksum-verified backup. If backup,
+  identity, lock, checksum or SQL checks fail, application deployment stops.
+- The batch and its ledger entries use one PostgreSQL transaction.
+- Only additive nullable columns and non-unique indexes are supported.
+  No destructive SQL, down migrations or automatic database restore.
+- Code rollback retains compatible additive schema changes, so test old
+  code with the expanded schema before deploying. Older pre-migration
+  releases do not contain the migration dashboard.
+- Archive filenames in migration history are historical references. Existing
+  backup rotation policy still applies; retain any recovery point you need
+  separately. Future backups include the new ledger in the normal inventory.
+- A PostgreSQL restore test continues to operate on the isolated restore port.
+- A failed migration may leave a valid fresh backup, but should not leave a
+  partially committed migration. A failed application startup AFTER a
+  committed migration rolls back the application only, not the schema.
+- A migration check is not a continuous status probe; its timestamp is the last
+  recorded manual attempt. Production watchdog status stays independent.
+
+Validation in the update-building workspace: simulated migration tests and the
+previous release, production watchdog and alert tests passed on reconstructed
+source from prior update packages. A live PostgreSQL 19 server and Windows
+production were not available here. The CI transaction test is newly included
+but must pass on GitHub before deployment. No production data was modified.
