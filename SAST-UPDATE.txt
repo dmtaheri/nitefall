@@ -1,0 +1,122 @@
+NITEFALL — Static application security testing
+================================================
+Requires the already-installed secrets scanning, database migration,
+production release, and Security dashboard integrations.
+
+This update changes no public-facing HTML, CSS, JavaScript, database schema,
+production watchdog, or runtime npm dependencies. The new free npm parser
+dependency is isolated under tools/sast and is used only by the development
+workstation and CI. Existing production runtime installs remain unchanged.
+
+INSTALL AND TEST (development repository, both servers can remain online)
+  node scripts/Apply-Sast.cjs
+  npm.cmd ci --prefix tools/sast --ignore-scripts --no-audit --no-fund
+  node integration/sast-test.cjs
+  node integration/secret-scanning-test.cjs
+  node integration/database-migrations-test.cjs
+  node integration/release-management-test.cjs
+  node integration/production-alerts-test.cjs
+  node integration/production-lock-recovery-test.cjs
+  node integration/production-watchdog-test.cjs
+  node tests/production-release.cjs
+  node scripts/Scan-NitefallSast.cjs --head --record
+
+Acorn 8.15.0 is pinned with npm lockfile integrity. No package global install,
+API token, external scanning service, or paid GitHub security add-on is used.
+Do not skip a failed parser install or change the version to bypass the gate.
+Reinstall this isolated tooling if the node_modules directory is removed.
+
+STATUS POLICY
+  CLEAR: no matching blocking or review rules.
+  REVIEW: no blocking rules; ambiguous patterns require human review.
+  BLOCKED: one or more prohibited patterns; deployment fails.
+  FAILED: missing parser, unreadable/unsupported source, parse error, or
+          exceeded scan limits; deployment fails rather than skipping.
+Review findings are not confirmed vulnerabilities or an approval of the code.
+Inspect each relevant review finding before deciding the release is safe.
+The review status is intentionally not a hard deployment gate: existing
+validated SQL concatenation and HTML templates may generate review findings.
+We do not suppress existing findings silently or automatically fix them.
+
+Rules include direct request/browser input into SQL strings, HTML sinks,
+filesystem paths, commands and redirects; direct dynamic code execution,
+shell-enabled child-process execution, explicit TLS verification disablement,
+and explicit prototype writes. Review rules cover computed SQL/HTML, module
+paths, weak hash algorithms, suspicious Math.random identifiers and disabled
+HttpOnly cookie settings. Rule categories have CWE references.
+
+SCOPE AND LIMITS
+The parser analyzes the AST of JS/CJS/MJS files in the exact Git snapshot
+(HEAD, staged tree, CI checkout or production candidate). It does not execute
+the scanned code. Application and operational scripts are included; unit test
+directories, integration fixtures, e2e files, node_modules and test-named
+fixtures are excluded. Non-test TypeScript/JSX sources are refused until
+supported; symlinked JavaScript and submodules are refused. Other file formats
+(HTML inline JS, PowerShell, SQL, CSS, workflow YAML) are not analyzed.
+Limits: 2 MiB per source blob, 64 MiB total unique source, 2,000 source files.
+The custom rule set is not equivalent to CodeQL, Semgrep or enterprise SAST:
+it does not implement complete interprocedural taint tracking or guarantee
+absence of vulnerabilities. It detects explicit patterns and shallow,
+conservative unique-const aliases; code may have false positives or negatives.
+
+PRIVATE DASHBOARD
+Restart development watchdog via Pause, wait for paused, then Resume.
+Open http://127.0.0.1:3001 -> Security -> Static application security testing.
+It uses the existing design and authenticated, read-only /api/sast endpoint.
+Displays blocking and review counts, checked files, rule breakdown, scan time,
+commit, result, CI approval and run ID. In development CI is not recorded.
+The recorded report is for HEAD, not uncommitted changes. It is stored outside
+Git under the environment's existing local data folder, in Sast/. Only bounded
+counts, rule IDs and release metadata are recorded. No source excerpts or
+file paths are sent to the dashboard or CI.
+Local console shows Git blob ID and line:column for findings. Locate a
+committed blob locally with git ls-tree -r HEAD and search for the blob ID.
+For staged changes use git ls-files --stage. Do not paste credentials or
+private source snippets into chat. Recorded results for older HEADs are
+clearly labeled different commit.
+
+BEFORE COMMIT
+  git status --short
+  git diff --check
+Review the intended changes. Then:
+  git add .
+  node scripts/Scan-NitefallSecrets.cjs --staged
+  node scripts/Scan-NitefallSast.cjs --staged
+If findings are BLOCKED or scan FAILED, stop and investigate. If REVIEW,
+inspect the flagged code; do not assume the warnings are confirmed flaws.
+Once safe and regression tests pass:
+  git commit -m "Add static application security testing"
+  git push origin main
+  node scripts/Scan-NitefallSast.cjs --head --record
+
+CI AND PRODUCTION
+The existing hosted Linux workflow now includes:
+  Install pinned SAST parser
+  Scan application code for security risks
+  Verify SAST safety
+The scanner writes a sanitized GitHub Actions step summary of rule counts,
+and fails the job on BLOCKED or FAILED status. Review findings remain visible
+without making the job falsely fail. Existing secrets, regression, migration,
+PostgreSQL and Playwright checks still run. Normal included Actions limits apply.
+The release controller requires all three exact-commit SAST steps and repeats
+the scan locally before creating the candidate worktree. The active production
+dashboard displays the exact deployed commit's local scan receipt plus the
+verified CI run ID; it is not a live feed or a history of failed GitHub runs.
+When CI passes, pause production watchdog; wait for paused, lock False,
+childPid null, no listening ports 3100/3101/55432. Run:
+  node scripts/Production-Release.cjs deploy main
+No --migrate needed. If the scan fails, the candidate cannot become active;
+do not bypass the gate. Previous rollback/watchdog start behavior is preserved.
+After healthy deployment check production Security tab, Ctrl+C in the
+deployment window, wait for full shutdown and lock False, resume watchdog,
+verify both environments are online.
+
+TESTING IN BUILD WORKSPACE
+SAST fixtures, real isolated Git snapshots, simulated deployment block,
+sanitized report handling, authenticated route, prior secret/migration/
+release/alert/watchdog/lock tests passed. Broad reconstructed project scan
+found zero blocking matches and review-only items. The build environment had
+Node's bundled Acorn 8.19 available, not registry access to the pinned 8.15
+package. Tests used that parser via an isolated scratch adapter. No adapter
+or node_modules is delivered. The actual pinned npm install, Windows tests,
+GitHub Actions, and live production deployment must be verified by the user.

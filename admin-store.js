@@ -1,5 +1,6 @@
 'use strict';
 const { readAnalytics } = require('./analytics-read');
+const {readDashboard:readSast}=require('./sast-scan');
 const {readDashboard:readSecretScan}=require('./secret-scan');
 const { readAuditStatus } = require('./dependency-audit');
 const {readDashboard:readMigrations}=require('./database-migrations');
@@ -30,6 +31,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
         security(){return {...securitySnapshot(),dependencyAudit:readAuditStatus(),secretScan:readSecretScan()}},
         connections(){return connectionSnapshot()},
         systemHealth(){return healthSnapshot()},
+        sast(){return readSast()},
         migrations(){return readMigrations(pool)},
         alerts(){return readAlerts()},
         releases(){return readReleaseManagement()},

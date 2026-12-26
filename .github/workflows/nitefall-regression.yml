@@ -54,6 +54,12 @@ jobs:
         run: node integration/secret-scanning-test.cjs
       - name: Install exact locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install pinned SAST parser
+        run: npm ci --prefix tools/sast --ignore-scripts --no-audit --no-fund
+      - name: Scan application code for security risks
+        run: node scripts/Scan-NitefallSast.cjs --ci
+      - name: Verify SAST safety
+        run: node integration/sast-test.cjs
       - name: Run isolated regression and transport checks
         run: node scripts/Run-NitefallRegression.cjs --transport
       - name: Verify production backup safety

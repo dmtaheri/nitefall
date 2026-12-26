@@ -1,0 +1,7 @@
+{
+  "name": "nitefall-sast-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Development and CI-only JavaScript parser for Nitefall static security checks",
+  "dependencies": {"acorn": "8.15.0"}
+}

@@ -255,6 +255,35 @@ async function loadSecurity(){
  try{const result=await api('security');if(ticket===securityTicket&&session===generation&&activeTab==='security'){renderSecurity(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
  catch(e){if(ticket===securityTicket&&session===generation)$('security-status').textContent='Security data unavailable. '+e.message}
 }
+let sastTicket=0;
+function renderSast(data){
+ const d=data||{status:'not-scanned'},r=d.report,root=$('sast-metrics');
+ const labels={clear:'No matching patterns',review:'Review findings detected · No blocking patterns',blocked:'Blocking patterns detected',failed:'Scan incomplete · Deployment blocked','different-commit':'Recorded scan is for a different commit','not-scanned':'No scan recorded',unavailable:'Scan report unavailable'};
+ $('sast-status').textContent=(labels[d.status]||'Scan unavailable')+(r?' · Commit '+r.sha.slice(0,12):'');
+ root.replaceChildren();
+ const measured=r&&r.status!=='failed';
+ for(const [name,value,note] of [
+ ['Blocking findings',measured?fmt(r.block):'—','Deployment-blocking rules'],
+ ['Review findings',measured?fmt(r.review):'—','Requires manual inspection'],
+ ['Source files checked',measured?fmt(r.checked):'—','JavaScript and operational scripts']]){
+  const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card);
+ }
+ table('sast-details',['Check','Result'],[
+  ['Last scan',dt(r?.completedAt)],['Result',r?pill(label(r.status),r.status==='clear'?'good':r.status==='review'?'warn':'bad'):'—'],
+  ['Scope',r?label(r.scope):'—'],['Engine',r?.parser||'—'],['CI approval',d.ci==='verified'?pill('Verified','good'):'Not recorded'],['GitHub run ID',r?.runId?String(r.runId):'—'],['Scan issue',r?.error?label(r.error):'—']
+ ]);
+ const rows=(d.rules||[]).filter(x=>r?.counts?.[x.id]>0).map(x=>[x.label,x.cwe,pill(x.level,x.level==='block'?'bad':'warn'),fmt(r.counts[x.id])]);
+ if(rows.length)table('sast-rules',['Rule','CWE','Policy','Findings'],rows);
+ else $('sast-rules').replaceChildren(element('p',measured?'No matching patterns in the recorded scan.':'No finding breakdown available.','panel-note'));
+}
+async function loadSast(){
+ if(!csrf||activeTab!=='security')return;
+ const ticket=++sastTicket,session=generation;
+ try{const r=await api('sast');if(ticket===sastTicket&&session===generation&&activeTab==='security')renderSast(r)}
+ catch{if(ticket===sastTicket&&session===generation&&activeTab==='security')renderSast({status:'unavailable'})}
+}
+const loadSecurityWithoutSast=loadSecurity;
+loadSecurity=async function(){await Promise.all([loadSecurityWithoutSast(),loadSast()])};
 let healthTicket=0;
 function healthBytes(n){
  if(n==null||!Number.isFinite(n))return '—';

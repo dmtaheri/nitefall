@@ -47,6 +47,7 @@ function verifyCI(sha, requireSecrets=false) {
   const list=JSON.parse(run('gh',['run','list',...args,'--workflow','nitefall-regression.yml','--branch','main','--commit',sha,'--limit','20','--json','databaseId,headSha,headBranch,status,conclusion,event,createdAt'],{quiet:true}).stdout);
   const id=approvedRun(list,sha);
   const details=JSON.parse(run('gh',['run','view',String(id),...args,'--json','headSha,status,conclusion,jobs'],{quiet:true}).stdout);
+  if(requireSecrets)require(path.join(dev,'sast-scan.js')).verifyChecks(details);
   if(requireSecrets)require(path.join(dev,'secret-scan.js')).verifyChecks(details);
   // Migration-capable releases must have executed both migration checks, not merely a green workflow.
   const manifest=run('git',['cat-file','-e',sha+':db-migrations'],{allowFailure:true,quiet:true});
@@ -78,6 +79,9 @@ function checkSchema(from,to,rollback=false){
   require(path.join(dev,'database-migrations.js')).schemaDiffAllowed(diff,{rollback,schemaChanged});
 }
 function prepare(sha) {
+  const sastProof=JSON.parse(fs.readFileSync(path.join(deployments,'CI',sha+'.json'),'utf8'));
+  if(sastProof.sha!==sha||!Number.isSafeInteger(sastProof.runId)||sastProof.runId<1)throw Error('Exact-commit CI proof unavailable for SAST');
+  require(path.join(dev,'sast-scan.js')).deploymentCheck({cwd:dev,sha,runId:sastProof.runId,dir:path.join(prod,'Sast')});
   const target=release(sha,'release'),dir=dirFor(target);
   if(fs.existsSync(dir)) {
     verifyCheckout(dir,sha);
