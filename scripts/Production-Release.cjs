@@ -4,6 +4,8 @@
  */
 const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os=require('node:os');
 const {spawn,spawnSync}=require('node:child_process');
+const {windowsBoot,acquireGate}=require('./production-lock-recovery.cjs');
+let releaseRecoveryGate=null;
 const {SHA,release,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,readiness,transition,delay}=require('./production-release-core.cjs');
 const repo='dmtaheri/nitefall';
 const supervised=process.connected===true&&process.env.NITEFALL_PRODUCTION_SUPERVISED==='1';
@@ -152,10 +154,10 @@ async function stop(child) {
   await portsFree([3100,3101]);
 }
 function acquire(){
-  try{lockFd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(lockFd,JSON.stringify({pid:process.pid,time:new Date().toISOString()}));}
+  try{lockFd=fs.openSync(lock,'wx',0o600);fs.writeFileSync(lockFd,JSON.stringify({pid:process.pid,time:new Date().toISOString()}));if(releaseRecoveryGate){releaseRecoveryGate();releaseRecoveryGate=null;}}
   catch(e){if(e.code==='EEXIST')throw Error('Another release controller is running, or an interrupted lock exists. Use status; do not delete an active lock.');throw e;}
 }
-function unlock(){if(lockFd!==null){fs.closeSync(lockFd);fs.unlinkSync(lock);lockFd=null;}}
+function unlock(){try{if(lockFd!==null){fs.closeSync(lockFd);fs.unlinkSync(lock);lockFd=null;}}finally{if(releaseRecoveryGate){releaseRecoveryGate();releaseRecoveryGate=null;}}}
 function persist(s){writeState(stateFile,s);}
 async function main(){
   if(process.platform!=='win32')throw Error('Production release controller runs on your Windows computer');
@@ -171,6 +173,9 @@ async function main(){
   if(action==='status'){
     console.log(JSON.stringify({...readState(stateFile),controllerLock:fs.existsSync(lock)},null,2));return;
   }
+  // Serialize lock acquisition and manual recovery with the watchdog.
+  releaseRecoveryGate=acquireGate(deployments,windowsBoot());
+  if(supervised&&fs.existsSync(path.join(watchDir,'paused')))throw Error('Production watchdog is paused');
   if(supervised&&action!=='start')throw Error('Watchdog may only start the recorded release');
   if(!supervised&&fs.existsSync(path.join(watchDir,'installed'))&&!fs.existsSync(path.join(watchDir,'paused')))throw Error('Pause the production watchdog before manual production operations');
   // Recovery is intentionally manual and only possible when no managed PID

@@ -37,7 +37,7 @@ foreach ($identity in @($sid,$system)) {
 Set-Acl -LiteralPath $root -AclObject $acl
 New-Item -ItemType Directory -Path $runner -Force | Out-Null
 if ((Get-Item -LiteralPath $runner).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe runner directory.' }
-foreach ($name in @('Production-Watchdog.cjs','production-watchdog-core.cjs','Production-Release.cjs','production-release-core.cjs','Launch-NitefallProductionWatchdog.js')) {
+foreach ($name in @('Production-Watchdog.cjs','production-watchdog-core.cjs','production-lock-recovery.cjs','Production-Release.cjs','production-release-core.cjs','Launch-NitefallProductionWatchdog.js')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $runner $name) -Force
 }
 $config=Join-Path $root 'config.json'

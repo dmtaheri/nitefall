@@ -11,7 +11,10 @@ $t=Get-ScheduledTask -TaskName $task
 switch ($Action) {
     'Status' {
         $t | Select-Object TaskName,State
-        if (Test-Path -LiteralPath $status) { Get-Content -LiteralPath $status -Raw } else { Write-Host 'Waiting for initial heartbeat.' }
+        if (Test-Path -LiteralPath $status) {
+            & node (Join-Path $PSScriptRoot 'production-lock-recovery.cjs') status $status ([string]$t.State)
+            if ($LASTEXITCODE -ne 0) { throw 'Unable to read watchdog status safely.' }
+        } else { Write-Host 'Waiting for initial heartbeat.' }
         Write-Host "Pause requested: $(Test-Path -LiteralPath $flag)"
         Write-Host "Release controller lock: $(Test-Path -LiteralPath (Join-Path $prod 'Deployment\controller.lock'))"
     }
@@ -32,7 +35,7 @@ switch ($Action) {
     'TestCrash' {
         if ($t.State -ne 'Running' -or (Test-Path -LiteralPath $flag)) { throw 'Watchdog must be running and not paused.' }
         $s=Get-Content -LiteralPath $status -Raw | ConvertFrom-Json
-        if ($s.status -ne 'healthy' -or ([DateTimeOffset]::UtcNow-[DateTimeOffset]::Parse($s.updatedAt)).TotalSeconds -gt 30) { throw 'Production watchdog heartbeat must be healthy.' }
+        if ($s.status -ne 'healthy' -or ([DateTimeOffset]::UtcNow-[DateTimeOffset]::Parse($s.updatedAt)).TotalSeconds -gt 30 -or ([DateTimeOffset]::UtcNow-[DateTimeOffset]::Parse($s.lastHealthy)).TotalSeconds -gt 30) { throw 'Production watchdog heartbeat must be healthy.' }
         $cutoff=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()-900000
         if (@($s.attempts|Where-Object { $_ -gt $cutoff }).Count -ge 3) { throw 'Restart budget exhausted; wait before testing.' }
         if (Test-Path -LiteralPath (Join-Path $prod 'DatabaseBackup\operation.lock')) { throw 'Backup or restore test active; wait until complete.' }

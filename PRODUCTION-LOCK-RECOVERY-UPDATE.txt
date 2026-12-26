@@ -1,0 +1,87 @@
+NITEFALL - AUTOMATIC PRODUCTION STALE-LOCK RECOVERY
+
+Free maintenance update for the already installed production watchdog.
+No database changes, frontend changes, new admin tabs, or internet services.
+The existing dashboard already checks heartbeat age. This update fixes the
+PowerShell status command too: "status" is effective current status and
+"recordedStatus" is the previous saved value. An inactive task or heartbeat
+older than 90 seconds is reported as stale, not healthy.
+
+INSTALL
+1. Extract into the development repository. This replaces the previous
+   production watchdog/control/installer scripts, not the deployed app.
+2. Apply guarded integration (only controller and existing CI workflow):
+   node scripts/Apply-ProductionLockRecovery.cjs
+3. Run:
+   node integration/production-lock-recovery-test.cjs
+   node integration/production-watchdog-test.cjs
+   node tests/production-release.cjs
+4. Pause production normally:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+   Wait for Status to report task Running, status paused, controller lock False.
+   This ends production calls; don't pause during backup/restore.
+5. Update the installed stable runner:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Update-NitefallProductionWatchdog.ps1
+   This stops only the already paused supervisor, temporarily disables its
+   existing scheduled task, preserves previous runner copies in its private
+   runtime folder, updates the scripts, then re-enables and starts the same task.
+   The pause marker is preserved. No need to re-register or manually delete
+   either lock. If the old supervisor leaves a stale lock, the new runner
+   automatically archives it after validation. The lock must be at least
+   30 seconds old; Task Scheduler's existing retry settings may delay startup.
+6. Check Status again:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
+   Expect a fresh paused heartbeat and controller lock False. If the old
+   supervisor lock was left behind, events include stale-lock-recovered.
+   Resume normally:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
+   Wait for healthy status; Invoke-RestMethod http://localhost:3100/api/health
+7. Optionally test a normal Windows restart after saving work and confirming
+   no calls or backup/restore are active. Leave production resumed, restart
+   Windows, log back in, and allow up to two minutes for startup/retries.
+   Check watchdog Status and production health again. A normal shutdown
+   might clean up the old locks, so an absence of a recovery event is not a
+   failure if the task and production are healthy. No simulated power loss
+   or manual fake lock files in the live environment are required.
+
+SAFETY
+The automatic recovery applies only to the private production controller and
+supervisor lock files. It does not change the approved release or clear a
+pending deployment. Before renaming stale files it checks:
+- valid old lock records (at least 30 seconds old), dead owner PIDs, no live
+  or uncertain owners (including a reused PID);
+- no production listener, no orphaned production Node process;
+- exact production PostgreSQL cluster stopped (pg_ctl status exit 3);
+- an approved active release and no pending deployment/backup operation;
+- lock records and state have not changed since the safety checks.
+A per-Windows-boot exclusive gate coordinates manual controller operations
+and automated recovery. Archived lock files are retained as evidence, with
+unique .stale-... names. No process is killed by the recovery logic.
+If a power loss occurs while the short recovery gate is held, that gate
+remains as a conservative blocker until a different Windows boot identity
+or manual investigation. If Windows Fast Startup keeps the same identity,
+or a PID is reused, an orphan exists, WMI fails, or a backup lock remains,
+automatic recovery can fail closed. Do not remove a gate or lock blindly.
+The new runner only starts the currently confirmed release. Pause/resume,
+restart budget, Task Scheduler logon trigger and deployment/rollback remain
+unchanged. The automatic checks can take several seconds at login.
+The status CLI displays stale rather than healthy if Task Scheduler is not
+Running or the heartbeat is older than 90 seconds (or the last healthy probe
+is stale). It retains the recorded status and historical timestamps.
+The existing System Health dashboard design and public frontend are untouched.
+New recovery events are visible in the status command; older dashboard code
+may filter them out. No application deployment is necessary for this fix.
+
+If the upgrade refuses because an old supervisor process is alive, do not
+overwrite the runner or manually kill unrelated processes. Production remains
+paused; share the error and process list. If interrupted after disabling the
+task, inspect runner files and old supervisor first; do not resume until
+verified. The existing task definition is unchanged.
+
+COMMIT AFTER TESTING
+git add scripts/Apply-ProductionLockRecovery.cjs scripts/production-lock-recovery.cjs scripts/Production-Watchdog.cjs scripts/production-watchdog-core.cjs scripts/Production-Watchdog-Control.ps1 scripts/Install-NitefallProductionWatchdog.ps1 scripts/Update-NitefallProductionWatchdog.ps1 scripts/Production-Release.cjs integration/production-lock-recovery-test.cjs .github/workflows/nitefall-regression.yml PRODUCTION-LOCK-RECOVERY-UPDATE.txt
+git commit -m "Recover stale production watchdog locks and validate heartbeat status"
+git push
+Wait for GitHub Actions. There is no need to deploy this maintenance-only
+change immediately; the installed runner is updated separately. Actual Windows
+WMI/Task Scheduler/production recovery must be validated on the host.

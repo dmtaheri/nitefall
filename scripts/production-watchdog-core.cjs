@@ -1,7 +1,7 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const WINDOW=900000, MAX=3;
-const allowedEvents=new Set(['watchdog-started','server-launched','server-ready','server-exited','launch-failed','server-unresponsive','restart-requested','restart-limit','paused','port-in-use','stop-timeout','test-crash']);
+const allowedEvents=new Set(['watchdog-started','server-launched','server-ready','server-exited','launch-failed','server-unresponsive','restart-requested','restart-limit','paused','port-in-use','stop-timeout','test-crash','stale-lock-recovered']);
 const states=new Set(['starting','healthy','unresponsive','waiting','cooldown','paused','port-in-use','stopping','failed']);
 function timeValid(t){return Number.isSafeInteger(t)&&t>=0;}
 function attempts(s,now){return (s||[]).filter(x=>timeValid(x)&&x<=now&&x>now-WINDOW).slice(-MAX)}
@@ -62,6 +62,6 @@ function createSupervisor({dir,launch,blocked,now=Date.now,retryMs=15000,heartbe
   }finally{try{save()}finally{busy=false}}
  }
  event('watchdog-started');save();
- return {tick,close(){closing=true;stop()},done:()=>closing&&!child,snapshot:()=>JSON.parse(JSON.stringify(state))};
+ return {tick,recordRecovery(){event('stale-lock-recovered');save()},close(){closing=true;stop()},done:()=>closing&&!child,snapshot:()=>JSON.parse(JSON.stringify(state))};
 }
 module.exports={createSupervisor,attempts,readPrior};
