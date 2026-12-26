@@ -33,6 +33,7 @@
         <button data-tab="connections">Connections</button>
         <button data-tab="security">Security</button>
         <button data-tab="system-health">System Health</button>
+        <button data-tab="releases">Release Management</button>
         <button data-tab="load-tests">Load Testing</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
         <button data-tab="sessions">Sessions</button>
@@ -105,6 +106,12 @@
         </div>
         <section class="panel"><div class="panel-head"><h2>Independent watchdog</h2></div><div id="health-watchdog" class="table-wrap"></div><div id="health-watchdog-events" class="table-wrap"></div><p class="panel-note">Local Windows task. Detects application crashes or unresponsiveness; does not restart PostgreSQL or ngrok. Pause before maintenance.</p></section>
         <section class="panel"><div class="panel-head"><h2>Server event log</h2></div><p id="health-log-note" class="panel-note"></p><div id="health-events" class="table-wrap"></div><p class="panel-note">Latest 50 recorded events. Fixed categories and safe error codes only; repeated errors are sampled. No messages, IPs, session IDs, credentials or stack traces retained in these files.</p></section>
+      </section>
+      <section id="releases" class="view" hidden>
+        <p id="release-status" class="panel-note" role="status">Loading release information…</p>
+        <div id="release-metrics" class="metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Release details</h2></div><div id="release-details" class="table-wrap"></div><p class="panel-note">CI approval is the last locally recorded successful verification for that exact commit, not a live GitHub status. Earlier approvals may not have been recorded.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Deployment and rollback history</h2></div><div id="release-history" class="table-wrap"></div><p class="panel-note">Latest 50 local journal events. Simulated failures are labeled separately. Deployment and rollback remain local terminal operations.</p></section>
       </section>
       <section id="load-tests" class="view" hidden>
         <p id="load-test-status" class="panel-note" role="status">Loading local test results…</p>

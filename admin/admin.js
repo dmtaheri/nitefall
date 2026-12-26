@@ -8,6 +8,7 @@ const tabs={
  connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits, rejected activity and dependency scans'],
  'system-health':['System Health','Server resources, database, backups and operational events'],
+ releases:['Release Management','Production versions, CI approval and deployment history'],
  'load-tests':['Load Testing','Local synthetic matchmaking and transport benchmarks'],
  reports:['Reports','Review submissions from anonymous sessions'],
  sessions:['Sessions','Inspect recent session activity'],
@@ -49,6 +50,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(tab==='connections')loadConnections();
  if(tab==='schedule')loadSchedule();
  if(tab==='system-health')loadSystemHealth();
+ if(tab==='releases')loadReleases();
  if(tab==='load-tests')loadTests();
 }
 function reportStatus(status){return pill(label(status),status==='pending'?'warn':status==='actioned'?'good':'')}
@@ -84,7 +86,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{if(activeTab==='load-tests'){await loadTests();return}if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{if(activeTab==='releases'){await loadReleases();return}if(activeTab==='load-tests'){await loadTests();return}if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -306,6 +308,36 @@ async function loadSystemHealth(){
  const ticket=++healthTicket,session=generation;
  try{const result=await api('system-health');if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){renderSystemHealth(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
  catch(e){if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){$('health-status').textContent='System health unavailable. Data may be stale. '+e.message;$('updated').textContent='Refresh failed'}}
+}
+let releaseTicket=0;
+function renderReleases(r){
+ const root=$('release-metrics');root.replaceChildren();
+ const short=r=>r?.sha?.slice(0,12)||'—';
+ const status={'not-applicable':'Production only · Development is intentionally isolated.','not-configured':'No production deployment journal found.','unavailable':'Release information unavailable · Inspect the local deployment journal.','ready':'Production · Read-only local deployment journal'};
+ $('release-status').textContent=status[r.status]||'Release information unavailable.';
+ if(r.status==='ready'){
+  const lock={'recorded':'Recorded','not-recorded':'Not recorded','unavailable':'Unavailable'};
+  for(const [name,value,note] of [
+   ['Active release',short(r.active),'Last confirmed healthy'],
+   ['Previous release',short(r.previous),'Recorded rollback target'],
+   ['Pending release',short(r.pending),r.pending?'Awaiting confirmation':'No pending candidate'],
+   ['Running checkout',r.runningSha?.slice(0,12)||'Not identified','Serving release folder; not independent Git verification'],
+   ['Controller lock',lock[r.controller]||'Unavailable','Recorded lock only; not a liveness check'],
+   ['Active CI approval',r.active?.ci?.status==='verified'?'Verified':r.active?.ci?.status==='unavailable'?'Unavailable':'Not recorded','Last local exact-commit CI verification']
+  ]){const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card)}
+ }
+ const details=r.status==='ready'?[['Active',r.active],['Previous',r.previous],['Pending',r.pending]].filter(([,rec])=>rec).map(([name,rec])=>[name,idCell(rec.sha),label(rec.kind),dt(rec.lastHealthy),pill(rec.ci.status==='verified'?'Verified':rec.ci.status==='unavailable'?'Unavailable':'Not recorded',rec.ci.status==='verified'?'good':'warn'),rec.ci.runId??'—',dt(rec.ci.verifiedAt)]):[];
+ table('release-details',['Role','Full commit SHA','Type','Last healthy','CI approval','GitHub run ID','Verified at'],details);
+ const names={'startup-pending':'Startup pending','release-healthy':'Release healthy','watchdog-startup-healthy':'Watchdog restart healthy','startup-aborted':'Startup aborted','candidate-failed':'Candidate failed','simulated-failure':'Simulated readiness failure','rollback-healthy':'Automatic rollback healthy','rollback-failed':'Rollback failed','recovered-interrupted-state':'Interrupted deployment recovered','application-unhealthy':'Application unhealthy','application-exited-after-readiness':'Application exited','deployment-preflight-failed':'Deployment preparation failed','deployment-requested':'Deployment requested','manual-rollback-requested':'Manual rollback requested'};
+ const color={healthy:'good',failed:'bad',warning:'warn',pending:'warn',test:'warn'};
+ const outcomes={healthy:'Healthy',failed:'Failed',warning:'Review',pending:'Pending',test:'Simulation'};
+ table('release-history',['Time','Event','Commit','Result'],(r.status==='ready'?r.history:[]).map(e=>[dt(e.time),names[e.event]||'Release event',idCell(e.sha),pill(outcomes[e.result]||'Unknown',color[e.result])]));
+}
+async function loadReleases(){
+ if(!csrf||activeTab!=='releases')return;
+ const ticket=++releaseTicket,session=generation;
+ try{const r=await api('releases');if(ticket===releaseTicket&&session===generation&&activeTab==='releases'){renderReleases(r);$('updated').textContent='Updated '+new Date(r.timestamp).toLocaleTimeString()}}
+ catch(e){if(ticket===releaseTicket&&session===generation&&activeTab==='releases'){renderReleases({status:'unavailable'});$('updated').textContent='Refresh failed'}}
 }
 let loadTestTicket=0;
 function renderLoadTests(result){

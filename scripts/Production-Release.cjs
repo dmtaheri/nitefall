@@ -47,7 +47,14 @@ function verifyCI(sha) {
   const list=JSON.parse(run('gh',['run','list',...args,'--workflow','nitefall-regression.yml','--branch','main','--commit',sha,'--limit','20','--json','databaseId,headSha,headBranch,status,conclusion,event,createdAt'],{quiet:true}).stdout);
   const id=approvedRun(list,sha);
   const details=JSON.parse(run('gh',['run','view',String(id),...args,'--json','headSha,status,conclusion,jobs'],{quiet:true}).stdout);
-  verifyRunDetail(details,sha);console.log('GitHub Actions verified: commit '+sha.slice(0,12)+', run '+id);
+  verifyRunDetail(details,sha);
+  if(!Number.isSafeInteger(id)||id<1)throw Error('Invalid CI run identity');
+  const proofDir=path.join(deployments,'CI');
+  if(!fs.existsSync(proofDir))fs.mkdirSync(proofDir);
+  safePath(proofDir);
+  if(!fs.lstatSync(proofDir).isDirectory())throw Error('Invalid CI proof directory');
+  writeState(path.join(proofDir,sha+'.json'),{version:1,sha,runId:id,verifiedAt:new Date().toISOString()});
+  console.log('GitHub Actions verified: commit '+sha.slice(0,12)+', run '+id);
 }
 function resolveRemote(request){
   if(!['main',undefined].includes(request)&&!SHA.test(request))throw Error('Use main or a full 40-character Git commit SHA');
@@ -208,16 +215,18 @@ async function main(){
     verifyCheckout(dirFor(s.active),s.active.sha);
     if(['deploy','test-rollback'].includes(action)){
       if(git(['status','--porcelain','--untracked-files=normal']))throw Error('Commit or resolve development changes before deploying');
-      const sha=resolveRemote(request);
+      let sha;
+      try{sha=resolveRemote(request)}catch(e){note(s,'deployment-preflight-failed',null);persist(s);throw e;}
       if(sha===s.active.sha)throw Error('That commit is already active. Use start or choose a newer commit.');
-      checkSchema(s.active.sha,sha);
-      target=prepare(sha);
+      try{checkSchema(s.active.sha,sha);target=prepare(sha)}
+      catch(e){note(s,'deployment-preflight-failed',sha);persist(s);throw e;}
     }else if(action==='rollback'){
       if(!s.previous)throw Error('No previous healthy release is recorded');
       target=s.previous;verifyCheckout(dirFor(target),target.sha);checkSchema(s.active.sha,target.sha);
     }else target=s.active;
   }
   if(quitting)return;
+  if(action==='deploy'||action==='rollback'){note(s,action==='deploy'?'deployment-requested':'manual-rollback-requested',target.sha);persist(s);}
   await startDb();
   let result;
   if(supervised){

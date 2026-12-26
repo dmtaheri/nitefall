@@ -1,0 +1,54 @@
+Nitefall — Private Release Management
+====================================
+This is an additive update for the development checkout after production stale-lock recovery.
+No public frontend changes, SQL migrations, dependency installs, new services, subscriptions, or secrets.
+
+Install from your development checkout (not the production worktree):
+  Expand-Archive -Path "$HOME\Downloads\Nitefall-Release-Management-Update.zip" -DestinationPath . -Force
+  node scripts/Apply-ReleaseManagement.cjs
+  node integration/release-management-test.cjs
+  node tests/production-release.cjs
+  node integration/production-lock-recovery-test.cjs
+  node integration/production-watchdog-test.cjs
+  git status
+  git diff --check
+
+The patch is guarded and repeatable; it validates all expected source anchors before modifying
+existing files. If an anchor is missing, do not overwrite existing code: inspect the reported mismatch.
+
+Commit and push the new files plus patched files after reviewing the diff. Wait for the GitHub
+Actions workflow to complete successfully. In a PowerShell session with the GitHub CLI authorized
+for this repository, pause production, wait until the watchdog is paused and the controller lock
+is false and production ports are free, then deploy main with the existing release controller.
+Do not run a manual controller while the watchdog is managing production.
+
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
+  Get-NetTCPConnection -LocalPort 3100,3101,55432 -State Listen -ErrorAction SilentlyContinue
+  node scripts/Production-Release.cjs deploy main
+
+Once RELEASE HEALTHY appears, use http://127.0.0.1:3101/ and your existing production admin
+password. Select Release Management. The dashboard performs no deploys or rollbacks.
+Ctrl+C in the foreground deployment terminal after testing; wait for shutdown and a released
+controller lock, then Resume the watchdog and verify health. No stable runner replacement is
+needed: the existing runner reads the same journal schema and starts the confirmed release.
+
+Data semantics:
+- Active is the last confirmed release; previous is the recorded rollback target.
+- Pending is an unconfirmed candidate. Running checkout identifies a release directory by name,
+  not a fresh independent Git verification. A baseline outside Releases may be unidentified.
+- CI approval is an exact-commit proof written by the local deployment controller only after
+  verifying the GitHub run and required regression steps. Earlier approved releases may show
+  Not recorded. The dashboard never calls GitHub or reads your token.
+- Release history is the most recent 50 sanitized deployment journal events. New operator
+  deployment/manual rollback requests have distinct labels; readiness and automatic rollback
+  retain existing events. Preflight failure does not mean the candidate launched.
+- The controller lock is recorded state, not a process liveness check. Use the watchdog status
+  and System Health for live monitoring.
+- Development deliberately displays no production metadata. The release tab is visible there
+  after restart, but the actual history is only on deployed production.
+- The persistent journal and small CI proof files remain in the existing private production folder.
+  No user data, raw paths, secrets or process IDs are returned by the dashboard.
+
+Tests use disposable temporary files, a loopback admin server, mocked GitHub run responses,
+and the existing isolated release/watchdog fixtures. They never deploy a live release.
