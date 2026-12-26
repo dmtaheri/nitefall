@@ -504,3 +504,34 @@ $('ban-form').addEventListener('submit',async e=>{
 document.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)switchTab(b.dataset.tab)});
 setInterval(()=>{if(csrf&&!document.hidden&&!$('ban-dialog').open)refresh()},10000);
 api('session').then(r=>showDashboard(r.csrf)).catch(()=>showLogin());
+let dastTicket=0;
+function renderDast(d){
+ d=d||{status:'not-tested'};
+ const labels={'passed':'All recorded checks passed','failed':'Runtime checks failed or incomplete','different-commit':'Local report is for a different commit','not-tested':'No results recorded for this commit','unavailable':'DAST results unavailable'};
+ $('dast-status').textContent=(labels[d.status]||'DAST results unavailable')+(d.sha?' · Commit '+d.sha.slice(0,12):'');
+ const root=$('dast-metrics');root.replaceChildren();
+ const measured=Array.isArray(d.results),results=measured?d.results:[];
+ const passed=results.filter(r=>r.status==='passed').length,failed=results.filter(r=>r.status==='failed').length;
+ for(const [name,value,note] of [
+ [d.scope==='ci'?'CI steps passed':'Local groups passed',measured?passed+' / '+results.length:'—',d.scope==='ci'?'Exact-commit workflow verification':'Synthetic loopback security checks'],
+ ['Failed '+(d.scope==='ci'?'steps':'groups'),measured?fmt(failed):'—',d.status==='failed'?'Check logs; may include setup failure':'No live production scanning'],
+ ['CI approval',d.scope==='ci'?'Verified':'Not recorded',d.runId?'Run '+d.runId:'Local report only']]){
+  const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card);
+ }
+ table('dast-details',['Check','Result'],[
+  [d.scope==='ci'?'CI verified at':'Last local run',dt(d.verifiedAt||d.completedAt)],
+  ['Result',pill(labels[d.status]||'Unavailable',d.status==='passed'?'good':d.status==='failed'?'bad':'warn')],
+  ['Scope',d.scope==='ci'?'Isolated GitHub Actions':d.scope==='local'?'Local isolated fixture':'—'],
+  ['GitHub run ID',d.runId?String(d.runId):'—']
+ ]);
+ if(measured)table('dast-results',[d.scope==='ci'?'Required workflow step':'Runtime test group','Result'],results.map(r=>[r.name,pill(label(r.status),r.status==='passed'?'good':r.status==='failed'?'bad':'warn')]));
+ else $('dast-results').replaceChildren(element('p','No recorded check results.','panel-note'));
+}
+async function loadDast(){
+ if(!csrf||activeTab!=='security')return;
+ const ticket=++dastTicket,session=generation;
+ try{const r=await api('dast');if(ticket===dastTicket&&session===generation&&activeTab==='security')renderDast(r)}
+ catch{if(ticket===dastTicket&&session===generation&&activeTab==='security')renderDast({status:'unavailable'})}
+}
+const loadSecurityWithoutDast=loadSecurity;
+loadSecurity=async function(){await Promise.all([loadSecurityWithoutDast(),loadDast()])};

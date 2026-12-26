@@ -47,6 +47,7 @@ function verifyCI(sha, requireSecrets=false) {
   const list=JSON.parse(run('gh',['run','list',...args,'--workflow','nitefall-regression.yml','--branch','main','--commit',sha,'--limit','20','--json','databaseId,headSha,headBranch,status,conclusion,event,createdAt'],{quiet:true}).stdout);
   const id=approvedRun(list,sha);
   const details=JSON.parse(run('gh',['run','view',String(id),...args,'--json','headSha,status,conclusion,jobs'],{quiet:true}).stdout);
+  const dast=requireSecrets?require(path.join(dev,'dast-status.js')).verifyChecks(details,sha):null;
   if(requireSecrets)require(path.join(dev,'sast-scan.js')).verifyChecks(details);
   if(requireSecrets)require(path.join(dev,'secret-scan.js')).verifyChecks(details);
   // Migration-capable releases must have executed both migration checks, not merely a green workflow.
@@ -61,6 +62,7 @@ function verifyCI(sha, requireSecrets=false) {
   if(!fs.lstatSync(proofDir).isDirectory())throw Error('Invalid CI proof directory');
   writeState(path.join(proofDir,sha+'.json'),{version:1,sha,runId:id,verifiedAt:new Date().toISOString()});
   console.log('GitHub Actions verified: commit '+sha.slice(0,12)+', run '+id);
+  if(dast)writeState(path.join(proofDir,sha+'.json'),{version:1,sha,runId:id,verifiedAt:new Date().toISOString(),dast});
 }
 function resolveRemote(request){
   if(!['main',undefined].includes(request)&&!SHA.test(request))throw Error('Use main or a full 40-character Git commit SHA');

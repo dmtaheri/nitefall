@@ -172,6 +172,14 @@ async function main(){
         await rejects(app,'INSERT INTO nitefall.reports(id,match_id,reporter_session_id,reported_session_id,reason) VALUES($1,$2,$3,$4,$5)',[randomUUID(),randomUUID(),a.id,b.id,'invalid'],'23514');
     });
     await phase('Moderator bans, report review and transactional audit',async()=>{
+        // DAST companion: validate hostile-shaped inputs before SQL execution.
+        const beforeBans=await count(root,'SELECT count(*) AS n FROM nitefall.bans');
+        const beforeAudit=await count(root,'SELECT count(*) AS n FROM nitefall.moderation_actions');
+        await assert.rejects(()=>admin.ban({sessionId:"' OR '1'='1",reason:'test',duration:'7'}),e=>e.status===400);
+        await assert.rejects(()=>admin.ban({sessionId:b.id,reason:"' OR '1'='1",duration:'7'}),e=>e.status===400);
+        await assert.rejects(()=>admin.review({reportId,status:"' OR '1'='1"}),e=>e.status===400);
+        assert.equal(await count(root,'SELECT count(*) AS n FROM nitefall.bans'),beforeBans);
+        assert.equal(await count(root,'SELECT count(*) AS n FROM nitefall.moderation_actions'),beforeAudit);
         assert.deepEqual(await admin.ban({sessionId:b.id,reason:'test',duration:'7'}),{status:'banned'});
         await bans.refresh();assert.ok(bans.cached(b.id));assert.ok(await bans.find(b.id));assert.equal(await bans.find(c.id),null);
         const overview=await admin.overview();

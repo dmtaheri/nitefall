@@ -1,0 +1,119 @@
+NITEFALL — Automated dynamic application security testing
+=========================================================
+Requires the installed SAST update (ab1c2cdd94ac or later).
+No changes to public HTML, JavaScript, CSS, application schema or runtime
+dependencies. No paid scanner, new dependency, new GitHub job, artifact,
+production database access, production scan or new scheduled task.
+
+INSTALL AND LOCAL VERIFICATION
+Extract this ZIP into the existing development Git project. It supplies four
+new source files and this guide; the apply script edits existing source using
+verified anchors, without replacing the full files or reverting prior work.
+
+  node scripts/Apply-Dast.cjs
+  node integration/dast.cjs
+  node integration/dast-status-test.cjs
+  node integration/sast-test.cjs
+  node integration/secret-scanning-test.cjs
+  node integration/database-migrations-test.cjs
+  node integration/release-management-test.cjs
+  node integration/production-alerts-test.cjs
+  node integration/production-lock-recovery-test.cjs
+  node integration/production-watchdog-test.cjs
+  node tests/production-release.cjs
+
+Existing dependencies (Express, Socket.IO, its locked Engine.IO ws dependency,
+etc.) must be installed. If missing, run the usual npm.cmd ci --ignore-scripts
+--no-audit --no-fund, with no running development process using node_modules.
+If needed, reinstall the existing pinned SAST parser separately:
+  npm.cmd ci --prefix tools/sast --ignore-scripts --no-audit --no-fund
+
+The DAST runner uses test-owned loopback listeners on OS-assigned ports and
+cannot take a target URL. It loads real request guards, session middleware,
+matching/rate-limit logic, static public files and the real private admin
+HTTP server with synthetic in-memory backing state. It does NOT import or
+launch server.js, load .env files, connect to PostgreSQL, contact IP lookup
+providers, scan the live app, or run browser media. Normal local services can
+remain online while running the tests. It refuses a production environment
+and does not send requests to the known development/production ports.
+
+Nine local groups cover public response headers, private paths, invalid
+host/origin/method/body requests, session cookie/auth/throttling, real polling
+and WebSocket authentication (including follow-up origin restrictions),
+match isolation, age/location/packet validation, chat size/relay/limits,
+admin authentication and proxy/origin restrictions, CSRF, invalid input,
+logout, and login throttling. Synthetic data only. Each group must pass;
+a failure, timeout, setup or cleanup failure exits nonzero. No raw payloads,
+tokens or exception stacks in the summary. Real browser chat escaping and
+disposable PostgreSQL validation are already covered by CI; this patch
+adds hostile-shaped moderation input rejection and no-write assertions to
+the existing PostgreSQL phase. Runtime tests are targeted regression
+probes, not a comprehensive penetration test or general-purpose crawler.
+The isolated fixture does not prove the deployed server, reverse proxy, TLS,
+database configuration or real-world abuse paths are secure.
+
+COMMIT AND CI
+  git status --short
+  git diff --check
+Review intended edits; stage them, then:
+  git add .
+  node scripts/Scan-NitefallSecrets.cjs --staged
+  node scripts/Scan-NitefallSast.cjs --staged
+The additional DAST release-controller import may be a computed-module review
+finding; the fixed filename is resolved within the trusted local dev repo.
+Inspect any changed/new review findings, and stop on a blocked or failed scan.
+  git commit -m "Add automated dynamic application security testing"
+  git push origin main
+
+Confirm the clean tree and exact commit; wait for the new workflow to pass.
+GitHub Actions now adds two steps to the existing hosted regression job:
+  Run isolated DAST HTTP and WebSocket checks
+  Verify DAST reporting safety
+The existing real-browser and real PostgreSQL steps are also required by
+the production DAST gate. CI produces the nine-group table in the job summary.
+No external service or artifact retention; standard included Actions limits
+still apply.
+
+DEVELOPMENT DASHBOARD
+After committing and confirming the working tree is clean:
+  node integration/dast.cjs --record
+This runs the nine local groups and stores only bounded result labels,
+timestamp, exact HEAD and outcome (including failure) outside Git. Dirty trees
+are refused for --record but can run the plain test. It cannot record a result
+if the source changes during the run. Restart the development application
+using the existing watchdog controls if needed, then visit localhost:3001,
+Security. The local panel shows the nine local groups and no CI approval.
+Old local reports are explicitly marked as a different commit.
+
+PRODUCTION
+After exact-commit GitHub Actions succeeds, pause the production watchdog and
+wait for paused, lock False, childPid null, no listeners on 3100/3101/55432.
+  node scripts/Production-Release.cjs deploy main
+No --migrate is needed. The controller verifies all required CI steps before
+recording DAST proof. Failed, skipped, missing or mismatched CI cannot deploy.
+The existing rollback/start path for prior approved releases remains intact.
+It does not run probes locally against production, and requires no new token.
+The production panel shows four verified required CI steps, exact commit,
+verification time and run ID, NOT a fabricated count of individual probes.
+Detailed group results remain in the GitHub Actions summary. A rolled-back
+release without DAST proof says not tested. No live GitHub polling or token
+access in the admin dashboard. The receipt is local, not cryptographically
+signed; protect the existing Deployment folder.
+
+After RELEASE HEALTHY verify Security > Dynamic application security testing
+in the production local admin (127.0.0.1:3101). Ctrl+C the manual release
+controller, wait for full shutdown and lock False, resume watchdog, verify
+development and production health. No public frontpage additions.
+
+BUILD VERIFICATION
+Patch applied twice to a reconstructed copy with the previously verified
+SAST controller, workflow and admin source. Actual loopback admin probes,
+DAST proof/report safety, exact CI gate, local report handling, authenticated
+route, previous SAST/secret/migration/release/alerts/admin/release-controller
+regressions passed in scratch (SAST used the existing internal Acorn adapter,
+not a fresh pinned registry install). Reconstructed staged scans had zero
+blocking SAST or secret findings. The complete Express/Socket.IO probes,
+browser, actual PostgreSQL and exact Windows/GitHub checkout could not be
+executed here because runtime npm dependencies and your live repo are not
+available. Run the commands above; do not deploy until all required checks
+pass. No changes were made to your computer or repository automatically.
