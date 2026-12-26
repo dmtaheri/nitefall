@@ -1226,7 +1226,7 @@ function leaveLiveQueue(reason='leave'){
  if((active||reason==='stop')&&liveSocket?.connected)liveSocket.emit('queue:leave',{reason});
 }
 let liveRelayConfig=null;
-function betaRelayMode(){return typeof globalThis.location?.hostname==='string'&&/^[a-z0-9-]+\.trycloudflare\.com$/.test(globalThis.location.hostname)}
+function betaRelayMode(){return typeof globalThis.location?.hostname==='string'&&(/^[a-z0-9-]+\.trycloudflare\.com$/.test(globalThis.location.hostname)||/^beta\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(globalThis.location.hostname))}
 function liveQueueJoin(){
  if(!localMatchMode||page!=='queue'||dialogContext==='location')return;
  if(!liveSocket?.connected||!networkAvailable()){

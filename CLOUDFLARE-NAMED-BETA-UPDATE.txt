@@ -1,0 +1,164 @@
+NITEFALL — Named Cloudflare Tunnel + Access + existing TURN
+=========================================================
+Prerequisite: the Cloudflare private beta update has already been applied.
+This is a supervised private adult beta on a personal PC, not a public launch.
+No new npm dependencies, schema migrations, public design changes, VPS or paid
+hosting plan. Reuse the existing TURN key and production environment.
+Cloudflare Access Free has a 50-user limit; TURN still has a metered allowance
+(1,000 GB shared monthly Realtime allowance, $0.05/GB thereafter). No hard
+spending cap is implemented. Do not invite testers before billing precautions.
+Domain cost is separate: use an existing owned domain on Cloudflare DNS or
+choose a low-cost domain after comparing first-year AND renewal prices.
+No domain or subscription purchase is performed by this patch.
+
+1. STOP TEMPORARY TUNNELS; INSTALL AND TEST
+-----------------------------------------
+Ctrl+C in the independent test tunnel and its test Node server, and stop the
+original Quick Tunnel. Do not remove Access restrictions from Quick Tunnels.
+Keep local development/production online for installing code in development.
+Extract this archive into the development Git project. Run:
+  node scripts/Apply-CloudflareNamedBeta.cjs
+  node integration/cloudflare-named-test.cjs
+  node integration/cloudflare-beta-test.cjs
+  node tests/environment.cjs
+  node tests/sessions.cjs
+  node tests/security-hardening.cjs
+  node tests/stun-ui.cjs
+  node integration/dast.cjs
+  node e2e/run.cjs
+  node tests/production-release.cjs
+The old Quick Tunnel configuration still parses for compatibility; do NOT
+launch it again. The new feature reserves beta.<your-domain> and checks the
+full configured hostname on the server. The browser chooses relay-only for
+this hostname convention, and the original credential flow stays unchanged.
+The existing CI beta step runs both tests. Fixture Access headers are
+synthetic: they do not prove live cryptographic authorization.
+Review changes, then:
+  git diff --check
+  git status --short
+  git add .
+  node scripts/Scan-NitefallSecrets.cjs --staged
+  node scripts/Scan-NitefallSast.cjs --staged
+Review new SAST review findings; stop on blocking findings.
+  git commit -m "Support named Cloudflare Tunnel and Access for private beta"
+  git push origin main
+Wait for exact-commit CI success.
+
+2. DEPLOY, WITHOUT ANY RUNNING EXTERNAL TUNNEL
+---------------------------------------------
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
+Wait for paused, childPid null, controller lock False. Confirm no listeners:
+  Get-NetTCPConnection -LocalPort 3100,3101,55432 -State Listen -ErrorAction SilentlyContinue
+  node scripts/Production-Release.cjs deploy main
+Wait for RELEASE HEALTHY, then Ctrl+C. Keep watchdog paused until configured.
+Ensure there is no surviving manual release controller or connector on 3100.
+
+3. DOMAIN AND FREE CLOUDFLARE ACCESS
+------------------------------------
+Use a domain you control, on Cloudflare DNS, with an active zone.
+If registering a domain, compare renewal cost and confirm your choice first.
+For example: beta.example.com (placeholder; DO NOT use example.com).
+The hostname MUST start with beta. (lowercase) and be a valid DNS name;
+do not use your apex, a wildcard, an IP address, port or URL path.
+In the same PERSONAL Cloudflare account, choose Zero Trust Free. Set a team
+name; enable One-time PIN login (no paid identity provider).
+Create a self-hosted Access application for the exact hostname on all paths:
+  Name: Nitefall Private Beta
+  Public hostname: beta.<your-domain>
+  Session duration: 4 hours (or shorter)
+  Allow rule: Include > Emails > your own personal email address initially
+  Login methods: One-time PIN; no bypass policy or wildcard emails.
+Save and record the Team name and Application Audience (AUD) Tag from
+Additional settings. The account team is usually <team>.cloudflareaccess.com.
+Use the team label (not URL) when configuring connector Access settings.
+The domain must have a valid HTTPS certificate before use.
+
+4. CREATE NAMED TUNNEL AND PROTECT THE CONNECTOR
+----------------------------------------------
+Dashboard > Networking > Tunnels > Create tunnel, Cloudflared.
+Name: nitefall-beta. Remotely managed; use the existing Windows connector.
+Create one published application route:
+  Hostname: beta.<your-domain> (exact; no wildcard and no path restriction)
+  Service type: HTTP
+  URL: 127.0.0.1:3100
+  Additional application settings > Protect with Access: ON
+  Team name: <your-team-name>
+  Audience tag: <the exact AUD of Nitefall Private Beta>
+The effective ingress rule MUST have originRequest.access.required=true,
+the correct teamName, and the exact audTag list. This is the cryptographic
+JWT validation boundary. The app rejects missing/malformed assertion headers
+but does NOT independently validate their signature. Do not rely on header
+presence or an edge login alone. Never enable the route without connector
+validation. If the UI differs, stop and consult official docs below.
+Leave HTTP Host Header override unset; preserve the original exact hostname.
+Do not add other routes, private network routes, admin, database, development,
+router port forwards or TLS-verification exceptions.
+Do not run the connector until the Access app and protected route are saved.
+Keep the tunnel token private, separate from TURN credentials.
+Dashboard connector setup shows a token; save ONLY the token value in a
+private file (outside Git):
+  notepad "$HOME\Documents\Nitefall-Secrets\production\cloudflared-tunnel.token"
+Save one line, no quotes. Ensure only your personal Windows account and
+authorized administrators can read it. Never paste it into chat or Git.
+Run the foreground connector from a separate PowerShell window:
+  cloudflared tunnel run --token-file "$HOME\Documents\Nitefall-Secrets\production\cloudflared-tunnel.token"
+Keep it open during supervised beta. No service installation yet.
+
+5. UPDATE PRIVATE ENVIRONMENT / ENABLE PRODUCTION
+--------------------------------------------------
+Open:
+  notepad "$HOME\Documents\Nitefall-Secrets\production\nitefall.env"
+Change ONLY the existing NITEFALL_BETA_HOST value to your exact domain:
+  NITEFALL_BETA_HOST=beta.<your-domain>
+Keep the three other beta variables (invitation, TURN ID and secret).
+Use a fresh random invitation code if desired; do not commit any secrets.
+Do not add duplicate entries or put https:// in the hostname.
+Validate without revealing values:
+  $envFile = "$HOME\Documents\Nitefall-Secrets\production\nitefall.env"
+  node "--env-file=$envFile" -e "if(!require('./cloudflare-beta').betaConfig())process.exit(1);console.log('Private beta configuration valid')"
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
+  Invoke-RestMethod http://localhost:3000/api/health
+  Invoke-RestMethod http://localhost:3100/api/health
+Wait until online. Only your personal email initially. Verify private
+admin at 127.0.0.1:3101; ICE config should indicate TURN relay required.
+
+6. LIVE VALIDATION BEFORE INVITING TESTERS
+-------------------------------------------
+Use private browser and cellular external network. A non-approved email
+must be denied. Approved email receives OTP; after login refresh repeatedly
+over a few minutes (the old bug must not recur). Nitefall /beta asks for
+invitation. Wrong/absent invite must deny app/API and Socket.IO. Correct invite
+must load existing design and all assets, HTTP/API sessions and WebSocket.
+Confirm Cloudflare route still has Protect with Access, correct team/AUD.
+Confirm admin, DB and dev are not routed. No unexpected access on other paths.
+On a Friday 8–10 PM Eastern, use two consenting adult testers, nearby manual
+city or GPS, consent, validate audio/video, Next, report/block, and selected
+WebRTC candidate type relay. No direct STUN fallback on hosted beta. Do not
+share credentials, ICE SDP, cookies or addresses in screenshots.
+Before adding testers, configure usage alerts and a precautionary usage cutoff;
+this patch does not implement a hard bandwidth or spending cap. Read Realtime
+usage in dashboard throughout. Keep tester count small and stop on anomalies.
+Production automatic release and watchdog behavior remain unchanged.
+
+7. STOP BETA OR ROLLBACK
+-------------------------
+Ctrl+C in connector window FIRST. Pause watchdog and wait for stopped/
+unlocked; remove all four beta variables from private env if returning to
+local testing, then resume. Keep private secrets protected; revoke TURN key
+if no longer using beta, and rotate connector token if exposed. Keep the
+Access app and protected routing in place, or remove route when discontinued.
+Never run previous Quick Tunnel to bypass failed authentication.
+For code rollback use existing production rollback tooling while external
+connector stopped, and remove named host config before booting old code.
+Domain and Realtime subscriptions are separate; review cancellation/renewal
+settings and usage in Cloudflare. No guarantee of zero fees.
+
+Official references (checked December 26, 2026):
+https://developers.cloudflare.com/tunnel/get-started/
+https://developers.cloudflare.com/tunnel/reference/origin-parameters/
+https://developers.cloudflare.com/reference-architecture/design-guides/identity-gated-edge/
+https://developers.cloudflare.com/tunnel/reference/run-parameters/
+https://developers.cloudflare.com/cloudflare-one/integrations/identity-providers/one-time-pin/
+https://www.cloudflare.com/plans/zero-trust-services/
+https://developers.cloudflare.com/realtime/turn/faq/

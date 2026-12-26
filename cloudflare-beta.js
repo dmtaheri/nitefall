@@ -2,6 +2,9 @@
 const {createHmac,timingSafeEqual,randomBytes}=require('node:crypto');
 const COOKIE='__Host-nitefall_beta';
 const HOST=/^[a-z0-9](?:[a-z0-9-]{0,60}[a-z0-9])?\.trycloudflare\.com$/;
+// Reserve beta.<registered-domain> for hosted beta; exact configured host is still checked.
+const NAMED_HOST=/^beta\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const namedHost=host=>typeof host==='string'&&host.length<=253&&NAMED_HOST.test(host)&&!host.endsWith('.trycloudflare.com');
 const vars=['NITEFALL_BETA_HOST','NITEFALL_BETA_INVITE','NITEFALL_TURN_KEY_ID','NITEFALL_TURN_KEY_API_TOKEN'];
 const urlSet=new Set([
  'turn:turn.cloudflare.com:3478?transport=udp','turn:turn.cloudflare.com:3478?transport=tcp',
@@ -11,7 +14,7 @@ const urlSet=new Set([
 function betaConfig(env=process.env){
  const [host,invite,keyId,key]=vars.map(k=>env[k]||'');
  if(![host,invite,keyId,key].some(Boolean))return null;
- if(env.NITEFALL_ENV!=='production'||env.NODE_ENV!=='production'||!HOST.test(host)||
+ if(env.NITEFALL_ENV!=='production'||env.NODE_ENV!=='production'||!(HOST.test(host)||namedHost(host))||
   !/^[A-Za-z0-9_-]{43}$/.test(invite)||!/^[a-f0-9]{32}$/i.test(keyId)||
   !/^(?:k1[A-Za-z0-9_-]{20,500}|[a-f0-9]{64})$/i.test(key))
   throw Object.assign(Error('Invalid private beta configuration'),{code:'configuration-error'});
@@ -20,9 +23,16 @@ function betaConfig(env=process.env){
 function betaOrigin(req,config=betaConfig()){
  if(!config||req.socket?.remoteAddress!=='127.0.0.1'||req.headers.host!==config.host||
     req.headers['x-forwarded-proto']!=='https')return null;
+ // For named tunnels, cloudflared MUST validate the Access JWT (team + AUD)
+ // on the exact ingress rule. This header-shape guard is not JWT validation;
+ // it rejects missing/malformed assertions if the connector is misconfigured.
+ if(namedHost(config.host)&&
+    (typeof req.headers['cf-access-jwt-assertion']!=='string'||
+    req.headers['cf-access-jwt-assertion'].length>16384||
+    !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(req.headers['cf-access-jwt-assertion'])))return null;
  if(req.headers['x-forwarded-host']!==undefined&&req.headers['x-forwarded-host']!==config.host)return null;
  if(req.headers.origin!==undefined&&req.headers.origin!=='https://'+config.host)return null;
- const sensitive=new Set(['host','origin','x-forwarded-proto','x-forwarded-host','cookie','content-type','content-length','transfer-encoding']);
+ const sensitive=new Set(['host','origin','x-forwarded-proto','x-forwarded-host','cookie','cf-access-jwt-assertion','content-type','content-length','transfer-encoding']);
  const seen=new Set();
  for(let i=0;i<(req.rawHeaders||[]).length;i+=2){const name=req.rawHeaders[i].toLowerCase();if(!sensitive.has(name))continue;if(seen.has(name))return null;seen.add(name)}
  return 'https://'+config.host;
@@ -63,9 +73,11 @@ function createBetaGate(config,{now=Date.now}={}){
   function send(code,message){headers();res.statusCode=code;res.setHeader('Content-Type','text/plain; charset=utf-8');return res.end(message)}
   function redirect(target){headers();res.statusCode=303;res.setHeader('Location',target);return res.end()}
   if(!origin)return send(403,'Request rejected.');
+  const pathname=req.url.split('?')[0];
+  if(req.method==='GET'&&pathname==='/beta'&&req.url!=='/beta')return redirect('/beta');
   if(req.url!=='/beta'){
    if(betaExpiry(req,config,now()))return next();
-   if(req.method==='GET'&&(req.url==='/'||req.url==='/index.html'))return redirect('/beta');
+   if(req.method==='GET'&&(pathname==='/'||pathname==='/index.html'))return redirect('/beta');
    return send(403,'Private beta access required.');
   }
   if(req.method==='GET'){
