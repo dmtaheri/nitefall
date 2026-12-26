@@ -42,11 +42,12 @@ function verifyCheckout(dir,sha) {
     throw Error('Release files or installed dependencies are missing');
 }
 function dirFor(rec){return rec.kind==='baseline'?baseline:path.join(releases,rec.sha);}
-function verifyCI(sha) {
+function verifyCI(sha, requireSecrets=false) {
   const args=['--repo',repo];
   const list=JSON.parse(run('gh',['run','list',...args,'--workflow','nitefall-regression.yml','--branch','main','--commit',sha,'--limit','20','--json','databaseId,headSha,headBranch,status,conclusion,event,createdAt'],{quiet:true}).stdout);
   const id=approvedRun(list,sha);
   const details=JSON.parse(run('gh',['run','view',String(id),...args,'--json','headSha,status,conclusion,jobs'],{quiet:true}).stdout);
+  if(requireSecrets)require(path.join(dev,'secret-scan.js')).verifyChecks(details);
   // Migration-capable releases must have executed both migration checks, not merely a green workflow.
   const manifest=run('git',['cat-file','-e',sha+':db-migrations'],{allowFailure:true,quiet:true});
   if(manifest.status===0)require(path.join(dev,'database-migrations.js')).verifyMigrationChecks(details);
@@ -66,7 +67,11 @@ function resolveRemote(request){
   const sha=request&&request!=='main'?request:git(['rev-parse','refs/remotes/origin/main']);
   if(!SHA.test(sha)||run('git',['merge-base','--is-ancestor',sha,'refs/remotes/origin/main'],{quiet:true,allowFailure:true}).status!==0)
     throw Error('Requested commit is not on fetched origin/main');
-  verifyCI(sha);return sha;
+  verifyCI(sha,true);
+  const proof=JSON.parse(fs.readFileSync(path.join(deployments,'CI',sha+'.json'),'utf8'));
+  if(proof.sha!==sha||!Number.isSafeInteger(proof.runId)||proof.runId<1)throw Error('Exact-commit CI proof unavailable for secret scan');
+  require(path.join(dev,'secret-scan.js')).deploymentCheck({cwd:dev,sha,runId:proof.runId,dir:path.join(prod,'SecretScan')});
+  return sha;
 }
 function checkSchema(from,to,rollback=false){
   const diff=run('git',['diff','--name-status','--no-renames','-z',from,to],{quiet:true}).stdout;

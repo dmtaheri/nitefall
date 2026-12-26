@@ -1,0 +1,3 @@
+#!/bin/sh
+# Scan the actual staged tree; no private env files, no network.
+exec node scripts/Scan-NitefallSecrets.cjs --staged

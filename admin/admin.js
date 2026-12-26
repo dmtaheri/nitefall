@@ -216,7 +216,21 @@ function renderDependencyAudit(audit){
  else table('dependency-audit-packages',['Package','Severity','Dependency','Affected range','Suggested fix'],rows);
  if(latest?.truncated)$('dependency-audit-status').textContent+=' · Showing 100 highest-severity packages';
 }
+function renderSecretScan(data){
+ const d=data||{status:'not-scanned'},r=d.report;
+ const names={clear:'No findings detected',findings:'Potential credential leak detected',failed:'Scan incomplete · fail closed','different-commit':'Recorded scan is for a different commit','not-scanned':'No scan recorded',unavailable:'Scan report unavailable'};
+ $('secret-scan-status').textContent=(names[d.status]||'Scan unavailable')+(r?' · Commit '+r.sha.slice(0,12):'');
+ const root=$('secret-scan-metrics');root.replaceChildren();
+ for(const [name,value,note] of [['Secret findings',r&&r.status!=='failed'?fmt(r.total):'—','Last recorded snapshot'],['Git blobs checked',r&&r.status!=='failed'?fmt(r.objects):'—','Unique content objects'],['CI approval',d.ci==='verified'?'Verified':'Not recorded',d.ci==='verified'?'Required checks passed for this release':'Local scan only']]){
+  const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card);
+ }
+ table('secret-scan-details',['Check','Result'],[['Last scan',dt(r?.completedAt)],['Result',r?pill(label(r.status),r.status==='clear'?'good':'bad'):'—'],['Scope',r?label(r.scope):'—'],['GitHub run ID',r?.runId?String(r.runId):'—'],['Scan issue',r?.error?label(r.error):'—']]);
+ const rows=Object.entries(r?.counts||{}).filter(([,v])=>v>0).map(([k,v])=>[label(k),fmt(v)]);
+ if(rows.length)table('secret-scan-rules',['Detection rule','Findings'],rows);
+ else $('secret-scan-rules').replaceChildren(element('p',r?.status==='clear'?'No matches in the recorded snapshot.':'No finding breakdown available.','panel-note'));
+}
 function renderSecurity(result){
+ renderSecretScan(result.secretScan);
  renderDependencyAudit(result.dependencyAudit);
  const root=$('security-metrics');root.replaceChildren();
  const cards=[
