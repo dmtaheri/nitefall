@@ -51,6 +51,8 @@ jobs:
         run: node scripts/Run-NitefallRegression.cjs --transport
       - name: Verify production backup safety
         run: node integration/production-backup-test.cjs
+      - name: Verify production alert safety
+        run: node integration/production-alerts-test.cjs
       - name: Verify release management safety
         run: node integration/release-management-test.cjs
       - name: Verify stale-lock recovery safety

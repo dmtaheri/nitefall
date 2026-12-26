@@ -1,0 +1,91 @@
+Nitefall — Production Alerts and Discord Notifications
+=====================================================
+Additive private admin update after Release Management. No public assets, SQL,
+package manifests or existing watchdog tasks are changed. No paid external service.
+
+INSTALL FROM DEVELOPMENT CHECKOUT
+  Expand-Archive -Path "$HOME\Downloads\Nitefall-Production-Alerts-Update.zip" -DestinationPath . -Force
+  node scripts/Apply-ProductionAlerts.cjs
+  node integration/production-alerts-test.cjs
+  node integration/release-management-test.cjs
+  node integration/production-lock-recovery-test.cjs
+  node integration/production-watchdog-test.cjs
+  node tests/production-release.cjs
+
+The guarded patch checks anchors before editing and can be reapplied. Review git
+status and git diff. All automated tests use temporary files, fake Discord/npm
+responses and loopback HTTP, not your real production database or Discord channel.
+GitHub Actions runs the new test without a webhook.
+
+CREATE YOUR PRIVATE DISCORD WEBHOOK
+Create a private normal text channel in your personal Discord server, such as
+#nitefall-alerts. In channel/server settings find Integrations > Webhooks, create
+a webhook, select that channel, copy the URL. Do not paste it in chat, Git, an
+environment file in the repository, or a command argument. Use only your personal
+server/channel, not an employer's server. Treat the webhook URL as a password.
+
+INSTALL WINDOWS TASKS (does not stop production)
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallProductionAlerts.ps1
+Paste the URL into the hidden SecureString prompt and press Enter. The token is
+encrypted with Windows DPAPI for the current user, under the private local Alerts
+folder, outside Git. The monitor task and separate production dependency audit
+task start immediately. Both run only while this Windows user is logged on.
+They are short-lived, hidden scheduled tasks; Ready between runs is normal.
+
+TEST DISCORD WITHOUT CRASHING THE SERVER
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Alerts-Control.ps1 -Action Test
+Wait up to two minutes; check Discord for "Discord notification test".
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Alerts-Control.ps1 -Action Status
+Look for manual-test / delivered, attempts, current sample, and task results.
+LastTaskResult 0 indicates the task ran successfully, not necessarily the webhook
+delivery: the history's delivery state is authoritative. If authentication fails,
+replace the webhook with -Action Configure; it does not echo the URL.
+-Action Scan requests the production audit, skipping a recent successful scan for
+the same commit. Run after deploying if desired; otherwise it checks every two hours.
+
+COMMIT / DEPLOY
+Commit only the source and docs; the token and runtime state are outside the repo.
+Push to main, wait for green GitHub Actions. Pause the production watchdog, verify
+paused/controller lock false/ports 3100,3101,55432 free, then use the existing
+Production-Release.cjs deploy main controller. When RELEASE HEALTHY appears, open
+http://127.0.0.1:3101, log in using the existing production admin password, and
+select Alerts. After testing, Ctrl+C only the manual production terminal; wait
+until the controller lock releases, resume the production watchdog.
+No watchdog runner update is required. Development shows an isolated empty tab.
+
+OPERATING NOTES
+- One-minute loopback application health and restriction/database readiness probe.
+  Two consecutive failures or recoveries; three consecutive 90%+ resource samples.
+  CPU is host-wide interval usage, RAM system-wide, disk the production data drive.
+  Unknown measurements are not declared healthy. Intentional production pause
+  suppresses application/DB/watchdog/backup conditions; deployment/rollback
+  health events remain visible, including explicit simulated failure labels.
+- Backup checks the local log result and archive pair presence/size and age
+  (30 hours); restore status age limit eight days. This does not replace backup
+  checksums or actual restore testing. A running operation may be deferred up
+  to two hours before being flagged.
+- Separate read-only npm audit of the active production release lockfile,
+  omitting dev dependencies; checks every two hours, skips a same-release
+  successful scan within 24h. Critical vulnerabilities trigger an alert.
+  Audit failures or stale results are distinct from clear results; new releases
+  get up to three hours before an absent scan is considered overdue. No npm
+  install/fix/update, no database writes. npm audit sends dependency information
+  to the configured npm advisory registry; no app/user data is sent.
+- The monitor uses existing watchdog/release records for crashes, unexpected
+  exits, successful recovery, restart limits, deployment failures, rollbacks
+  and stale-lock recovery. The first run baselines old history to avoid replay.
+- Discord messages contain fixed alert labels, timestamps and random references.
+  No user IP addresses, sessions, messages, database contents, paths, raw
+  errors, tokens, commit hashes or mentions. HTTPS Discord host only; redirects
+  refused. Successful delivery waits for Discord confirmation.
+- Up to 100 retained notification rows, up to three delivery attempts per
+  monitor pass, persistent duplicate suppression and retry backoff; respects
+  Retry-After, up to 12 attempts and 48h pending age. If a crash occurs after
+  Discord accepts but before local status commits, a duplicate may occur;
+  reference remains the same. Older rows can be displaced by newer ones.
+- Current Windows account logged in, machine awake and internet available
+  are required for notification delivery. No off-machine monitoring: a total
+  power/internet outage cannot send a Discord alert until service resumes.
+  A stale monitor is displayed in the admin tab, but the monitor cannot notify
+  you of its own total failure. Windows scheduling and actual Discord delivery
+  must be verified locally using the test command.

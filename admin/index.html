@@ -33,6 +33,7 @@
         <button data-tab="connections">Connections</button>
         <button data-tab="security">Security</button>
         <button data-tab="system-health">System Health</button>
+        <button data-tab="alerts">Alerts</button>
         <button data-tab="releases">Release Management</button>
         <button data-tab="load-tests">Load Testing</button>
         <button data-tab="reports">Reports <span id="nav-pending" class="nav-count"></span></button>
@@ -106,6 +107,12 @@
         </div>
         <section class="panel"><div class="panel-head"><h2>Independent watchdog</h2></div><div id="health-watchdog" class="table-wrap"></div><div id="health-watchdog-events" class="table-wrap"></div><p class="panel-note">Local Windows task. Detects application crashes or unresponsiveness; does not restart PostgreSQL or ngrok. Pause before maintenance.</p></section>
         <section class="panel"><div class="panel-head"><h2>Server event log</h2></div><p id="health-log-note" class="panel-note"></p><div id="health-events" class="table-wrap"></div><p class="panel-note">Latest 50 recorded events. Fixed categories and safe error codes only; repeated errors are sampled. No messages, IPs, session IDs, credentials or stack traces retained in these files.</p></section>
+      </section>
+      <section id="alerts" class="view" hidden>
+        <p id="alert-status" class="panel-note" role="status">Loading production alerts…</p>
+        <div id="alert-metrics" class="metrics"></div>
+        <section class="panel"><div class="panel-head"><h2>Active alerts</h2></div><div id="alert-active" class="table-wrap"></div><p class="panel-note">Repeated failures trigger alerts; intentional production pauses suppress service outage checks.</p></section>
+        <section class="panel"><div class="panel-head"><h2>Notification history</h2></div><div id="alert-history" class="table-wrap"></div><p class="panel-note">Latest 100 local alerts. Discord delivery is confirmed by the webhook response; retries use backoff. No message content from users, secrets or IP addresses.</p></section>
       </section>
       <section id="releases" class="view" hidden>
         <p id="release-status" class="panel-note" role="status">Loading release information…</p>

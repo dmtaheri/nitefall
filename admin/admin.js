@@ -8,6 +8,7 @@ const tabs={
  connections:['Connections','WebRTC setup and recovery diagnostics'],
  security:['Security','Request limits, rejected activity and dependency scans'],
  'system-health':['System Health','Server resources, database, backups and operational events'],
+ alerts:['Alerts','Production conditions and Discord notification delivery'],
  releases:['Release Management','Production versions, CI approval and deployment history'],
  'load-tests':['Load Testing','Local synthetic matchmaking and transport benchmarks'],
  reports:['Reports','Review submissions from anonymous sessions'],
@@ -50,6 +51,7 @@ function switchTab(tab){if(!Object.hasOwn(tabs,tab))return;activeTab=tab;for(con
  if(tab==='connections')loadConnections();
  if(tab==='schedule')loadSchedule();
  if(tab==='system-health')loadSystemHealth();
+ if(tab==='alerts')loadAlerts();
  if(tab==='releases')loadReleases();
  if(tab==='load-tests')loadTests();
 }
@@ -86,7 +88,7 @@ function render(){
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
- try{if(activeTab==='releases'){await loadReleases();return}if(activeTab==='load-tests'){await loadTests();return}if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
+ try{if(activeTab==='releases'){await loadReleases();return}if(activeTab==='load-tests'){await loadTests();return}if(activeTab==='system-health'){await loadSystemHealth();return}if(activeTab==='alerts'){await loadAlerts();return}if(activeTab==='security'){await loadSecurity();return}const result=await api('overview');if(ticket!==generation)return;data=result;render();if(activeTab==='analytics')loadAnalytics();if(activeTab==='security')loadSecurity();if(activeTab==='connections')loadConnections();if(activeTab==='schedule')loadSchedule();$('updated').textContent='Updated '+new Date(result.stats.timestamp).toLocaleTimeString()}
  catch(e){if(csrf){$('updated').textContent='Refresh failed · Data may be stale';notice(e.message,true)}}
  finally{refreshBusy=false;$('refresh').disabled=false}
 }
@@ -308,6 +310,36 @@ async function loadSystemHealth(){
  const ticket=++healthTicket,session=generation;
  try{const result=await api('system-health');if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){renderSystemHealth(result);$('updated').textContent='Updated '+new Date(result.timestamp).toLocaleTimeString()}}
  catch(e){if(ticket===healthTicket&&session===generation&&activeTab==='system-health'){$('health-status').textContent='System health unavailable. Data may be stale. '+e.message;$('updated').textContent='Refresh failed'}}
+}
+let alertTicket=0;
+function renderAlerts(r){
+ const root=$('alert-metrics');root.replaceChildren();
+ const states={'ready':'Independent production monitor · Checks every minute','stale':'Monitor heartbeat is stale · Inspect Windows Task Scheduler','not-applicable':'Production only · Development is intentionally isolated.','not-configured':'Production alert monitor is not installed or has not sampled yet.','unavailable':'Alert status unavailable · Inspect local monitor.'};
+ $('alert-status').textContent=(states[r.status]||'Alert status unavailable')+(r.paused?' · Production paused':'');
+ const rows=r.history||[],active=r.active||[],count=k=>rows.filter(x=>x.delivery===k).length;
+ if(['ready','stale'].includes(r.status)){
+  const percent=n=>n==null?'—':n+'%';
+  for(const [name,value,note] of [
+   ['Monitor',r.status==='ready'?'Online':'Stale','Last sample '+dt(r.heartbeat)],
+   ['Discord webhook',r.configured?'Configured':'Not configured','Private, encrypted credential'],
+   ['Active alerts',String(active.length),'Current conditions'],
+   ['Delivered',String(count('delivered')),'Retained history'],
+   ['Pending / retrying',String(count('pending')+count('retrying')),'Delivery queue'],
+   ['Failed deliveries',String(count('failed')),'Retry limit reached'],
+   ['Host CPU',percent(r.usage?.cpu),'90% for three samples'],
+   ['Host RAM',percent(r.usage?.ram),'90% for three samples'],
+   ['Production drive',percent(r.usage?.disk),'90% for three samples']
+  ]){const card=element('article');card.append(element('span',name),element('strong',value),element('small',note));root.append(card)}
+ }
+ table('alert-active',['Condition','Status'],active.map(a=>[a.label,pill('Active','warn')]));
+ const colors={critical:'bad',warning:'warn',info:'',recovery:'good'},deliveryColors={delivered:'good',pending:'warn',retrying:'warn',failed:'bad'};
+ table('alert-history',['Time','Severity','Alert','Delivery','Attempts','Delivery error','Reference'],rows.map(a=>[dt(a.time),pill(label(a.level),colors[a.level]),a.type,pill(label(a.delivery),deliveryColors[a.delivery]),a.attempts,label(a.error),idCell(a.id)]));
+}
+async function loadAlerts(){
+ if(!csrf||activeTab!=='alerts')return;
+ const ticket=++alertTicket,session=generation;
+ try{const r=await api('alerts');if(ticket===alertTicket&&session===generation&&activeTab==='alerts'){renderAlerts(r);$('updated').textContent='Updated '+new Date(r.timestamp).toLocaleTimeString()}}
+ catch(e){if(ticket===alertTicket&&session===generation&&activeTab==='alerts'){renderAlerts({status:'unavailable'});$('updated').textContent='Refresh failed'}}
 }
 let releaseTicket=0;
 function renderReleases(r){

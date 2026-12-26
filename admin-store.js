@@ -1,6 +1,7 @@
 'use strict';
 const { readAnalytics } = require('./analytics-read');
 const { readAuditStatus } = require('./dependency-audit');
+const {dashboard:readAlerts}=require('./production-alerts');
 const {readResults}=require('./load-test-results');
 const {readReleaseManagement}=require('./release-management');
 const { randomUUID } = require('node:crypto');
@@ -27,6 +28,7 @@ function createAdminStore(pool, stats, securitySnapshot, connectionSnapshot, sch
         security(){return {...securitySnapshot(),dependencyAudit:readAuditStatus()}},
         connections(){return connectionSnapshot()},
         systemHealth(){return healthSnapshot()},
+        alerts(){return readAlerts()},
         releases(){return readReleaseManagement()},
         loadTests(){return readResults()},
         schedule(){return schedule.snapshot()},

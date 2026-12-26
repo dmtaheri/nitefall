@@ -1,0 +1,64 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),os=require('node:os'),net=require('node:net');
+const C=require('../production-alerts'),{validateAudit}=require('../scripts/Production-Alerts.cjs'),patch=require('../scripts/Apply-ProductionAlerts.cjs');
+const {createAdminServer}=require('../admin-server');
+const root=path.resolve(__dirname,'..'),minute=60000,t=Date.parse('2026-01-02T03:00:00Z');
+const time=n=>new Date(n).toISOString(),sample=(checks={},more={})=>({paused:false,cpu:{idle:1,total:2},usage:{cpu:10,ram:30,disk:50},checks,watch:[],release:[],...more});
+async function main(){
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'nitefall-alert-tests-'));let server;
+ try{
+  const s=C.blank(t);const older={event:'candidate-failed',time:time(t-minute),sha:'a'.repeat(40)};
+  C.update(s,sample({outage:true},{release:[older]}),t);assert.equal(s.history.length,0);
+  C.update(s,sample({outage:true},{release:[older]}),t+minute);assert.equal(s.history.length,1);assert.equal(s.history[0].key,'outage');
+  C.update(s,sample({outage:true},{release:[older]}),t+2*minute);assert.equal(s.history.length,1);
+  C.update(s,sample({outage:false}),t+3*minute);C.update(s,sample({outage:false}),t+4*minute);assert.equal(s.history.at(-1).level,'recovery');
+  C.update(s,sample({outage:true,database:true,watchdog:true,backup:true},{paused:true}),t+5*minute);
+  C.update(s,sample({outage:true,database:true,watchdog:true,backup:true},{paused:true}),t+6*minute);assert.equal(s.history.length,2);
+  for(let i=7;i<=9;i++)C.update(s,sample({cpu:true,ram:true,disk:true}),t+i*minute);assert.equal(s.history.length,5);
+  const watch=[{event:'server-ready',time:time(t+9*minute)},{event:'server-exited',time:time(t+10*minute)},{event:'server-ready',time:time(t+10*minute+1000)}];
+  const release=[older,{event:'rollback-failed',time:time(t+10*minute),sha:'b'.repeat(40),secret:'NEVER SEND THIS'}];
+  C.update(s,sample({}, {watch,release}),t+11*minute);assert.ok(s.history.some(r=>r.key==='server-exited'));assert.ok(s.history.some(r=>r.key==='server-ready'));assert.equal(s.history.at(-1).key,'rollback-failed');
+  const n=s.history.length;C.update(s,sample({}, {watch,release}),t+12*minute);assert.equal(s.history.length,n);
+  const manual=[...watch,{event:'restart-requested',time:time(t+12*minute)},{event:'server-exited',time:time(t+12*minute+1)},{event:'paused',time:time(t+12*minute+2)},{event:'server-ready',time:time(t+12*minute+3)}];
+  C.update(s,sample({}, {watch:manual}),t+13*minute);assert.equal(s.history.length,n);
+  const url=C.webhookUrl('https://discord.com/api/webhooks/123456789012345678/'+ 'x'.repeat(60));assert.ok(url.endsWith('?wait=true'));assert.equal(C.webhookUrl('https://discord.com.evil.invalid/api/webhooks/123456789012345678/'+ 'x'.repeat(60)),null);assert.equal(C.webhookUrl('http://discord.com/api/webhooks/123456789012345678/'+ 'x'.repeat(60)),null);
+  const prod=path.join(tmp,'Nitefall-Production'),dir=path.join(prod,'Alerts');fs.mkdirSync(dir,{recursive:true});
+  const file=path.join(dir,'status.json'),persist=v=>C.atomic(file,v);let calls=0;
+  await C.deliver(s,url,t+13*minute,persist,async()=>{calls++;return {error:'http-429',wait:3*minute}});
+  assert.equal(calls,1);assert.equal(s.history[0].delivery,'retrying');
+  await C.deliver(s,url,t+14*minute,persist,async()=>{throw Error('Should wait')});assert.equal(calls,1);
+  await C.deliver(s,url,t+16*minute,persist,async()=>{calls++;return {ok:true}});assert.equal(calls,4);
+  assert.equal(s.history[0].delivery,'delivered');
+  let payload;
+  const sent=await C.send(url,s.history[0],async(_url,options)=>{payload=JSON.parse(options.body);assert.equal(options.redirect,'error');return new Response('{}',{status:200})});
+  assert.equal(sent.ok,true);assert.deepEqual(payload.allowed_mentions,{parse:[]});assert.ok(!JSON.stringify(payload).includes('NEVER SEND THIS'));assert.ok(!JSON.stringify(payload).includes('https://discord'));
+  const r=C.dashboard({environment:'production',prod,now:t+16*minute});assert.equal(r.status,'ready');assert.equal(r.configured,true);assert.ok(r.history.length>=n);assert.ok(!JSON.stringify(r).includes('NEVER SEND THIS'));
+  assert.equal(C.dashboard({environment:'production',prod,now:t+20*minute}).status,'stale');assert.equal(C.dashboard({environment:'development',prod,now:t}).status,'not-applicable');
+  fs.writeFileSync(file,'x'.repeat(300000));assert.equal(C.dashboard({environment:'production',prod,now:t}).status,'unavailable');persist(s);
+  const backup=path.join(prod,'DatabaseBackup'),archive=path.join(backup,'Archives');fs.mkdirSync(archive,{recursive:true});
+  const name='nitefall-20260102-030000000Z.dump';fs.writeFileSync(path.join(archive,name),'123');fs.writeFileSync(path.join(archive,name+'.sha256'),'fixture');
+  fs.writeFileSync(path.join(backup,'backup.log'),time(t)+' SUCCESS '+name+' bytes=3\n');assert.equal(C.collectBackup(prod,t),false);
+  fs.appendFileSync(path.join(backup,'backup.log'),time(t+minute)+' FAIL SECRET\n');assert.equal(C.collectBackup(prod,t+minute),true);
+  C.atomic(path.join(backup,'restore-status.json'),{version:1,status:'passed',lastSuccess:{verifiedAt:time(t)}});assert.equal(C.collectRestore(prod,t),false);
+  C.atomic(path.join(backup,'restore-status.json'),{version:1,status:'failed',lastSuccess:{verifiedAt:time(t)}});assert.equal(C.collectRestore(prod,t),true);
+  const active={sha:'a'.repeat(40),kind:'release'};C.atomic(path.join(dir,'audit.json'),{version:1,sha:active.sha,status:'success',time:time(t),critical:2});assert.deepEqual(C.collectAudit(prod,active,t),{audit:false,critical:true});assert.equal(C.collectAudit(prod,{sha:'b'.repeat(40)},t).critical,null);
+  assert.deepEqual(validateAudit({auditReportVersion:2,metadata:{vulnerabilities:{info:0,low:0,moderate:0,high:1,critical:2,total:3}}},1),{critical:2,high:1,total:3});
+  assert.throws(()=>validateAudit({auditReportVersion:2,metadata:{vulnerabilities:{info:0,low:0,moderate:0,high:1,critical:2,total:4}}},1));
+  const fake=(status,body)=>async()=>new Response(JSON.stringify(body),{status});
+  assert.deepEqual(await C.probe(fake(503,{service:'Nitefall',environment:'production',database:'unavailable'})),{outage:false,database:true});
+  assert.deepEqual(await C.probe(fake(200,{service:'Nitefall',environment:'development',database:'online'})),{outage:true,database:null});
+  const socket=net.createServer();await new Promise(resolve=>socket.listen(0,'127.0.0.1',resolve));const port=socket.address().port;await new Promise(resolve=>socket.close(resolve));
+  const origin='http://127.0.0.1:'+port,password='fixture-password-only-123';let reads=0;
+  server=createAdminServer({port,password,store:{alerts(){reads++;return r}}});await new Promise(resolve=>server.listen(port,'127.0.0.1',resolve));
+  let resp=await fetch(origin+'/api/alerts');assert.equal(resp.status,401);assert.equal(reads,0);
+  const headers={Origin:origin,'Content-Type':'application/json','X-Nitefall-Admin':'1'};
+  resp=await fetch(origin+'/api/login',{method:'POST',headers,body:JSON.stringify({password})});assert.equal(resp.status,200);
+  const cookie=resp.headers.get('set-cookie').split(';')[0],{csrf}=await resp.json();
+  resp=await fetch(origin+'/api/alerts',{headers:{Cookie:cookie}});assert.equal(resp.status,200);assert.equal((await resp.json()).configured,true);
+  resp=await fetch(origin+'/api/alerts',{headers:{Cookie:cookie,Origin:'https://example.invalid'}});assert.equal(resp.status,403);
+  resp=await fetch(origin+'/api/alerts',{method:'POST',headers:{...headers,Cookie:cookie,'X-CSRF-Token':csrf},body:'{}'});assert.equal(resp.status,404);assert.equal(reads,1);
+  for(const [file,fn] of [['admin/index.html',patch.html],['admin/admin.js',patch.browser],['admin-store.js',patch.store],['admin-server.js',patch.server],['.github/workflows/nitefall-regression.yml',patch.workflow]]){const src=fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n');assert.equal(fn(src),src)}
+  console.log('PASS: independent production probes, repeated failure and recovery, pause suppression, crash/deployment history, backup/restore/audit checks, Discord sanitization, retry and dedup, bounded status, private read-only admin route and dashboard integration.');
+ }finally{if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve))}fs.rmSync(tmp,{recursive:true,force:true})}
+}
+main().catch(e=>{console.error(e);process.exitCode=1});
