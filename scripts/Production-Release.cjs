@@ -6,7 +6,8 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os
 const {spawn,spawnSync}=require('node:child_process');
 const {SHA,release,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,readiness,transition,delay}=require('./production-release-core.cjs');
 const repo='dmtaheri/nitefall';
-const dev=path.resolve(__dirname,'..');
+const supervised=process.connected===true&&process.env.NITEFALL_PRODUCTION_SUPERVISED==='1';
+const dev=supervised?path.resolve(process.env.NITEFALL_PRODUCTION_REPO||''):path.resolve(__dirname,'..');
 const doc=path.join(os.homedir(),'Documents');
 const baseline=path.join(doc,'Nitefall','Nitefall-Production');
 const prod=path.join(process.env.LOCALAPPDATA||'', 'Nitefall-Production');
@@ -14,6 +15,8 @@ const data=path.join(prod,'PostgreSQL','data'),secrets=path.join(doc,'Nitefall-S
 const deployments=path.join(prod,'Deployment'),releases=path.join(prod,'Releases');
 const stateFile=path.join(deployments,'state.json'),lock=path.join(deployments,'controller.lock');
 let quitting=false, liveChild=null, pgStarted=false, lockFd=null;
+const watchDir=path.join(prod,'Watchdog');
+function reportWatch(status,failures=0){if(supervised&&process.connected)try{process.send({type:'production-watchdog',status,failures},()=>{})}catch{}}
 const childEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>['PATH','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','TEMP','TMP','LANG','TZ','USERNAME','USERDOMAIN','OS','SYSTEMDRIVE','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMDATA','COMMONPROGRAMFILES','HOMEDRIVE','HOMEPATH','PUBLIC','COMPUTERNAME','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE'].includes(k.toUpperCase())));
 const cleanEnv=Object.fromEntries(Object.entries(process.env).filter(([k])=>!(/^(PG|NITEFALL_|NODE_ENV$|NODE_OPTIONS$|DATABASE_URL$)/i.test(k))));
 function run(exe,args,{cwd=dev,timeout=120000,quiet=false,allowFailure=false,env=cleanEnv}={}) {
@@ -97,7 +100,10 @@ async function startDb(){
 }
 function stopDb(){
   if(pgStarted) {
-    run(pgTool(),['-D',data,'-m','fast','-w','-t','60','stop'],{timeout:70000,quiet:true,env:childEnv});
+    const ctl=pgTool();
+    const st=run(ctl,['-D',data,'status'],{allowFailure:true,quiet:true,env:childEnv}).status;
+    if(st===0)run(ctl,['-D',data,'-m','fast','-w','-t','60','stop'],{timeout:70000,quiet:true,env:childEnv});
+    else if(st!==3)throw Error('Production database status uncertain; inspect before restart');
     pgStarted=false;
   }
 }
@@ -107,7 +113,7 @@ async function launch(rec) {
   const dir=dirFor(rec);
   console.log('Starting '+rec.sha.slice(0,12));
   const child=spawn(process.execPath,['--env-file='+secrets,path.join(dir,'server.js')],{
-    cwd:dir,env:{...childEnv,NITEFALL_ENV:'production',NODE_ENV:'production'},stdio:'inherit',windowsHide:true
+    cwd:dir,env:{...childEnv,NITEFALL_ENV:'production',NODE_ENV:'production',...(supervised?{NITEFALL_PRODUCTION_CONTROLLER:'1'}:{})},stdio:supervised?['ignore','ignore','ignore','ipc']:'inherit',windowsHide:true
   });
   liveChild=child;
   child.failed=false;child.on('error',()=>{child.failed=true;});
@@ -134,7 +140,10 @@ const ready=c=>readiness({probe:()=>probe(c),alive:()=>alive(c),cancelled:()=>qu
 async function stop(child) {
   if(alive(child)) {
     // Ctrl+C reaches the child in this console normally; allow its shutdown.
-    if(quitting)for(let i=0;i<16&&alive(child);i++)await delay(1000);
+    if(supervised&&child.connected){
+      try{child.send({type:'production-controller-stop'},()=>{})}catch{}
+      for(let i=0;i<16&&alive(child);i++)await delay(1000);
+    }else if(quitting)for(let i=0;i<16&&alive(child);i++)await delay(1000);
     if(alive(child))child.kill(); // only this controller's child, never arbitrary PID
     for(let i=0;i<20&&alive(child);i++)await delay(500);
     if(alive(child))throw Error('Managed child did not stop; refusing another startup');
@@ -162,6 +171,8 @@ async function main(){
   if(action==='status'){
     console.log(JSON.stringify({...readState(stateFile),controllerLock:fs.existsSync(lock)},null,2));return;
   }
+  if(supervised&&action!=='start')throw Error('Watchdog may only start the recorded release');
+  if(!supervised&&fs.existsSync(path.join(watchDir,'installed'))&&!fs.existsSync(path.join(watchDir,'paused')))throw Error('Pause the production watchdog before manual production operations');
   // Recovery is intentionally manual and only possible when no managed PID
   // remains and all three production ports are free.
   if(action==='recover'){
@@ -184,6 +195,7 @@ async function main(){
   await portsFree([3100,3101,55432]);
   let target;
   if(!s.active) {
+    if(supervised)throw Error('No previously approved active release');
     if(action!=='start')throw Error('Run start once to register the existing production release');
     const sha=git(['rev-parse','HEAD'],baseline);target=release(sha,'baseline');
     verifyCheckout(baseline,sha);resolveRemote(sha);
@@ -202,18 +214,44 @@ async function main(){
   }
   if(quitting)return;
   await startDb();
-  const result=await transition({state:s,target,persist,launch,ready,stop,cancelled:()=>quitting,simulate:action==='test-rollback',onEvent:console.log});
+  let result;
+  if(supervised){
+    // An ordinary restart never changes the approved active release or retries a different release.
+    const child=await launch(target);await ready(child);
+    if(quitting)throw Error('cancelled');
+    note(s,'watchdog-startup-healthy',target.sha);persist(s);result={child,rolledBack:false};
+  }else result=await transition({state:s,target,persist,launch,ready,stop,cancelled:()=>quitting,simulate:action==='test-rollback',onEvent:console.log});
   if(result.rolledBack){
     console.log('ROLLBACK SUCCESS: '+s.active.sha.slice(0,12)+' is healthy.');
     if(action!=='test-rollback')process.exitCode=1;
   }else console.log('RELEASE HEALTHY: '+s.active.sha.slice(0,12));
   console.log('Production is running. Keep this window open; Ctrl+C stops only production.');
-  while(alive(result.child)&&!quitting)await delay(500);
+  if(supervised){
+    let failures=0, nextProbe=0;
+    reportWatch('healthy');
+    while(alive(result.child)&&!quitting){
+      if(Date.now()>=nextProbe){
+        let ok=false;try{ok=await probe(result.child)}catch{}
+        if(quitting)break;
+        failures=ok?0:failures+1;reportWatch(ok?'healthy':'unresponsive',failures);
+        if(failures>=3){note(s,'application-unhealthy',s.active.sha);persist(s);throw Error('Three production health probes failed');}
+        nextProbe=Date.now()+10000;
+      }
+      await delay(500);
+    }
+  }else while(alive(result.child)&&!quitting)await delay(500);
   if(!quitting){note(s,'application-exited-after-readiness',s.active.sha);persist(s);throw Error('Production exited after readiness; restart with start.');}
+}
+if(supervised){
+  process.on('disconnect',()=>{quitting=true;});
+  process.on('message',msg=>{
+    if(msg?.type==='production-watchdog-stop')quitting=true;
+    if(msg?.type==='production-watchdog-test-crash'&&liveChild&&alive(liveChild))liveChild.kill();
+  });
 }
 process.on('SIGINT',()=>{quitting=true;});process.on('SIGTERM',()=>{quitting=true;});
 main().catch(e=>{if(!quitting){console.error('Production release:',e.message);process.exitCode=1;}}).finally(async()=>{
   try{if(liveChild)await stop(liveChild);if(pgStarted)stopDb();}
   catch(e){console.error('Shutdown incomplete:',e.message);process.exitCode=1;}
-  finally{unlock();}
+  finally{unlock();if(supervised&&process.connected)process.disconnect();}
 });

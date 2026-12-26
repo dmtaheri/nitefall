@@ -100,7 +100,7 @@ function createSystemHealth({pool,stats,bansReady,logger,now=Date.now,mono=()=>p
             sampledAt:cache?.sampledAt||null,system:cache?.system||null,database:cache?.database||{status:'checking'},
             backup:cache?.backup||{status:'checking'},logs:cache?.logs||{status:'checking',recent:[]},
             live:{connectedBrowsers:live.connectedBrowsers,onlineSessions:new Set(live.sessionIds||[]).size,waiting:live.waiting,conversations:live.conversations},
-            watchdog:profileFor().name==='production'?{status:'not-configured',events:[]}:dashboardState(),restrictionReady:!!bansReady()};
+            watchdog:profileFor().name==='production'?dashboardState(runtimeDirectory('Watchdog')):dashboardState(),restrictionReady:!!bansReady()};
     }
     return {snapshot,take,start(){if(timer!==null)return;stopped=false;timer=setInterval(take,intervalMs);timer.unref?.();return take()},stop(){stopped=true;if(timer!==null)clearInterval(timer);timer=null}};
 }

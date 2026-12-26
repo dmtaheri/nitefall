@@ -1,0 +1,101 @@
+NITEFALL - PRODUCTION WATCHDOG AND AUTOMATIC RESTART
+
+Free local Windows Task Scheduler automation. No frontend design changes, no
+schema changes, no new network-facing endpoints, no credentials stored in
+the watchdog folder, no changes to the development watchdog or backup tasks.
+
+INSTALL AND VERIFY
+1. Extract the ZIP into the development repository, NOT the detached release.
+2. node scripts/Apply-ProductionWatchdog.cjs
+   This applies guarded edits to the existing release controller, server,
+   System Health and existing regression workflow. If a source anchor is not
+   recognized, stop and inspect it. The patch validates all transformations
+   before writing, keeps local Windows pg_ctl and environment fixes, and is
+   idempotent. Review git diff; do not overwrite your working production code.
+3. node integration/production-watchdog-test.cjs
+   node tests/production-release.cjs
+4. Stop any foreground production release controller with Ctrl+C. Wait until
+   it completes. Verify ports 3100, 3101 and 55432 are no longer listening:
+   Get-NetTCPConnection -LocalPort 3100,3101,55432 -State Listen -ErrorAction SilentlyContinue
+   Do not kill unrelated processes. No output means these ports are free.
+5. powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Install-NitefallProductionWatchdog.ps1
+   The installer requires a prior approved active release, an idle release
+   controller, and no active backup/restore. It installs a stable copy of the
+   supervisor and controller under %LOCALAPPDATA%\Nitefall-Production\Watchdog\Runner.
+   Task name: Nitefall Production Watchdog.
+   It starts immediately and at Windows logon as your existing Windows user.
+   The watchdog will NOT download or deploy main; it starts only the confirmed
+   release recorded in Deployment\state.json. No GitHub token is required.
+6. In the development repository run:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
+   Wait for Running, healthy, and a recent lastHealthy.
+   Invoke-RestMethod http://localhost:3100/api/health
+   Must report production and online database.
+7. With NO real users or active backup/restore tests:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action TestCrash
+   Type TEST. This deliberately kills the managed application, not the
+   PostgreSQL server or any unrelated process. The release controller cleans
+   up the production database; watchdog restarts the same approved release.
+   Wait 30-120 seconds and run Status again. Confirm server-exited, a new
+   server-launched and server-ready, changed controller childPid, and health.
+   Do not run repeated crash tests; max 3 controller starts per 15 minutes.
+   The first start and resumed starts count against this launch budget.
+8. Test Pause and Resume:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+   Wait for status paused, Release controller lock False and no production
+   listeners (check with Get-NetTCPConnection above). This ends production
+   calls and stops the production app and database, not development. Avoid
+   pausing during backup or restore. The persistent pause can survive logon.
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
+   Wait for readiness; the launch budget is still in effect.
+
+COMMIT / DEPLOY
+The watchdog can manage the existing approved release before committing.
+The old production dashboard will still say Not configured until the updated
+application is deployed. Commit the new scripts, tests, edits to server.js,
+system-health.js, scripts/Production-Release.cjs and the workflow:
+   git add scripts/Apply-ProductionWatchdog.cjs scripts/Production-Watchdog.cjs scripts/production-watchdog-core.cjs scripts/Launch-NitefallProductionWatchdog.js scripts/Install-NitefallProductionWatchdog.ps1 scripts/Production-Watchdog-Control.ps1 integration/production-watchdog-test.cjs scripts/Production-Release.cjs server.js system-health.js .github/workflows/nitefall-regression.yml PRODUCTION-WATCHDOG-UPDATE.txt
+   git commit -m "Add production watchdog and automatic restart automation"
+   git push
+Wait for GitHub Actions to pass. Then:
+   powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+Wait for fully paused, controller lock False, and all production ports free.
+   node scripts/Production-Release.cjs deploy main
+Wait for RELEASE HEALTHY. Verify live health and updated dashboard, then Ctrl+C
+to stop the foreground controller normally. Resume the watchdog as above.
+For a manual rollback, do the same pause / fully stopped / rollback / Ctrl+C /
+resume procedure. Ordinary automatic restarts never promote new code or
+change the active release. The installed stable controller copy is independent
+of future development edits; if its implementation changes, update the installed
+copy explicitly in a planned maintenance window, not while it is running.
+
+MONITORING
+The watchdog uses the release controller's existing public health endpoint
+(which actually checks PostgreSQL) plus the private admin HTTP response and
+listener process ownership checks. After readiness, it checks about every 10
+seconds plus probe time. Three failed probes trigger controlled cleanup and
+restart; an exited application triggers restart after a short delay. Startup can
+take longer than one minute. A stale or hung controller is asked to stop, never
+force-killed by the outer supervisor. Uncertain locks, pending deployment or
+occupied production ports prevent another startup. Any temporary outage ends
+active calls. No guarantees of zero downtime.
+The existing private System Health panel will show the production heartbeat,
+last healthy probe, launch count, failures and recent events after deployment.
+There is no new public UI or HTTP control API.
+
+LIMITATIONS AND SAFE RECOVERY
+The PC must be powered on and the same Windows user logged in; sleeping,
+shutdown, or logoff can interrupt production and scheduled backups. This is
+local monitoring, not an external uptime service or high availability cluster.
+If an abrupt controller/supervisor termination leaves an orphan or stale lock,
+the system fails closed rather than deleting locks or killing process IDs by
+port. If status is stuck on stopping/unresponsive, port-in-use or cooldown,
+inspect the controller lock, task and production logs; don't delete an active
+lock or force-start a second controller. For a failed launch, pause first and
+check existing release controller status. If fully stopped, manual start
+can display diagnostics. The existing recover command is only for confirmed
+interrupted deployments with all production ports free and no live owner.
+Do not use Stop-ScheduledTask to stop a healthy supervisor; use Pause first.
+The portable test exercises the supervisor with real fixture processes and
+existing release-controller regression tests. Windows Task Scheduler and
+actual production database/application restart must be tested on your PC.

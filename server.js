@@ -15,6 +15,11 @@ if(watchdogToken&&process.connected){
     process.on('disconnect',()=>process.exit(1));
     process.on('message',msg=>{if(msg?.type==='nitefall-watchdog-stop')watchdogShutdown()});
 }
+// Private IPC from the production release controller, never an HTTP endpoint.
+if(config.name==='production'&&process.env.NITEFALL_PRODUCTION_CONTROLLER==='1'&&process.connected){
+    process.on('disconnect',()=>watchdogShutdown());
+    process.on('message',msg=>{if(msg?.type==='production-controller-stop')watchdogShutdown()});
+}
 const eventLog=configureEventLog();
 // Observe fatal exceptions without intercepting Node's normal shutdown.
 process.on('uncaughtExceptionMonitor',err=>logEvent('uncaught-exception',err));
