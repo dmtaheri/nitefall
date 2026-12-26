@@ -101,6 +101,7 @@ function registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, 
 
     socket.on('queue:join', (data, reply) => {
         const respond = typeof reply === 'function' ? reply : () => {};
+        if(socket.data?.betaLocalDisabled||socket.data?.betaRelayRequired&&(!Number.isFinite(socket.data.turnUntil)||socket.data.turnUntil<=Date.now()+30000))return respond({status:'unavailable'});
         if (bans && !bans.isReady()) return respond({ status: 'unavailable' });
         const restriction = bans?.cached(sessionId(socket));
         if (restriction) {

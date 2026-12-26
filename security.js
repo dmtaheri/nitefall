@@ -91,6 +91,7 @@ const keys=Object.freeze({
     'queue:leave':['reason'],
     'location:ip':['refresh'],
     'chat:send':['matchId','text'],
+    'rtc:credentials':['adultConfirmed'],
     'rtc:signal':['matchId','description','candidate'],
     'rtc:status':['matchId','event','reason'],
     'block:submit':['matchId'],

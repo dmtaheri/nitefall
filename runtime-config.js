@@ -18,6 +18,7 @@ function runtimeDirectory(...parts){
 }
 function readRuntimeConfig(env=process.env){
     const p=profileFor(env);
+    require('./cloudflare-beta').betaConfig(env);
     const port=env.PGPORT===undefined?'5432':env.PGPORT;
     if(env.PGHOST!=='127.0.0.1'||env.PGDATABASE!=='nitefall'||env.PGUSER!=='nitefall_app'||
         port!==String(p.dbPort)||typeof env.PGPASSWORD!=='string'||!env.PGPASSWORD)throw fail();

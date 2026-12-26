@@ -1,6 +1,7 @@
 'use strict';
 const {logEvent}=require('./event-log');
 const {profileFor}=require('./runtime-config');
+const {betaConfig,betaExpiry}=require('./cloudflare-beta');
 
 const { randomBytes, randomUUID, createHash } = require('node:crypto');
 
@@ -21,7 +22,12 @@ function requestContext(req) {
     const profile=profileFor();
     const host=String(req.headers.host || '').toLowerCase();
     if(profile.allowTunnel)return hosts.get(host)||null;
-    // Production preparation stays private, not behind the development tunnel.
+    const beta=betaConfig();
+    if(beta&&host===beta.host){
+        const expiry=betaExpiry(req,beta);
+        return expiry?{origin:'https://'+beta.host,secure:true,cookie:'__Host-nitefall_prod_session',betaExpiresAt:expiry}:null;
+    }
+    // Production stays private except the explicitly invited beta hostname.
     if(req.socket?.remoteAddress!=='127.0.0.1'||['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-forwarded-port','x-real-ip','via','cf-connecting-ip'].some(h=>req.headers[h]!==undefined))return null;
     if(!['localhost:'+profile.publicPort,'127.0.0.1:'+profile.publicPort].includes(host))return null;
     return {origin:'http://'+host,secure:false,cookie:profile.cookie};
@@ -152,7 +158,9 @@ function installSessions(app, io, pool, bans, limits) {
                 return next(error);
             }
             socket.data.sessionId = session.id;
-            socket.data.sessionExpiresAt = new Date(session.expires_at).getTime();
+            socket.data.sessionExpiresAt = Math.min(new Date(session.expires_at).getTime(),ctx.betaExpiresAt||Infinity);
+            socket.data.betaRelayRequired=Boolean(ctx.betaExpiresAt);
+            socket.data.betaLocalDisabled=Boolean(betaConfig()&&!ctx.betaExpiresAt);
             return next();
         } catch (err) {
             logEvent('session-auth-failed',err);

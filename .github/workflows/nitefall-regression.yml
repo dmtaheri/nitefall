@@ -95,3 +95,5 @@ jobs:
           NITEFALL_CI_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
           NITEFALL_CI_DATABASE_MODE: disposable-postgres
         run: node integration/database-migrations-postgres.cjs
+      - name: Verify Cloudflare private beta safety
+        run: node integration/cloudflare-beta-test.cjs

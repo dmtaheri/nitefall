@@ -41,6 +41,8 @@ const { publicRequest,transportAllowed,attachEngineSecurity,attachPacketSecurity
 const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
+const {betaConfig,createBetaGate,createBetaTurn}=require('./cloudflare-beta');
+const beta=betaConfig();
 
 const PORT = config.publicPort;
 
@@ -68,6 +70,7 @@ server.keepAliveTimeout=5000;
 const limits=createRateLimits();
 const connections=createConnectionStats();
 const schedule=createFridaySchedule();
+const attachBetaTurn=createBetaTurn(beta,schedule);
 const locations=createLocationService({limits});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
@@ -97,6 +100,7 @@ io.engine.on('connection',conn=>{
 });
 
 // Apply header/origin/method/body restrictions before any public route.
+app.use(createBetaGate(beta));
 app.use((req,res,next)=>publicRequest(req,res,next,limits));
 app.use(createLiveness(watchdogToken));
 // Bound Express traffic independently of Engine.IO polling/WebSocket traffic.
@@ -158,6 +162,7 @@ io.on('connection', socket => {
         return;
     }
     attachPacketSecurity(socket,limits);
+    attachBetaTurn(socket);
     locations.attach(socket);
     registerMatchmaking(io, socket, pool, blocks, bans, analytics, limits, locations, connections, schedule);
     socket.emit('session:schedule',schedule.snapshot());
@@ -191,7 +196,7 @@ async function startPrivateAdmin() {
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>connections.snapshot(),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride});
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>({...connections.snapshot(),betaRelayEnabled:Boolean(beta)}),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride});
         const privateServer=createAdminServer({password,store,port:config.adminPort,cookieName:config.adminCookie});
         privateServer.on('error',err=>{
             logEvent('admin-listener-error',err);
@@ -279,7 +284,7 @@ async function start() {
         console.log('Backend rate limiting active');
         console.log('Backend security hardening active: CSP, request guards, socket validation, session revalidation');
         console.log('Backend location validation active');
-        console.log('STUN-only connection diagnostics active (no TURN)');
+        console.log(beta?'Private Cloudflare beta relay enabled':'STUN-only connection diagnostics active (no TURN)');
         console.log('Friday scheduling active: 8–10 PM Eastern; private override off');
         console.log('Automatic database cleanup active: startup and daily, 30 days after expiry');
         logEvent('server-started');

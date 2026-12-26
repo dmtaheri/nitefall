@@ -23,7 +23,7 @@ function fail(code){throw Object.assign(Error(code),{scanCode:code})}
 const zero=()=>Object.fromEntries(NAMES.map(x=>[x,0]));
 // Explicit Nitefall/provider credential assignment names, not every variable named password.
 // The disposable CI password is public by design; templates with variable references are excluded.
-const names='(?:PGPASSWORD|POSTGRES_PASSWORD|NITEFALL_ADMIN_PASSWORD|NITEFALL_ADMIN_DB_PASSWORD|NITEFALL_WATCHDOG_TOKEN|GH_TOKEN|GITHUB_TOKEN|DISCORD_WEBHOOK_URL|OPENAI_API_KEY|AWS_SECRET_ACCESS_KEY|API_KEY|CLIENT_SECRET|ACCESS_TOKEN|SECRET_KEY|DATABASE_PASSWORD)';
+const names='(?:PGPASSWORD|POSTGRES_PASSWORD|NITEFALL_ADMIN_PASSWORD|NITEFALL_ADMIN_DB_PASSWORD|NITEFALL_WATCHDOG_TOKEN|NITEFALL_BETA_INVITE|NITEFALL_TURN_KEY_API_TOKEN|TURN_KEY_API_TOKEN|GH_TOKEN|GITHUB_TOKEN|DISCORD_WEBHOOK_URL|OPENAI_API_KEY|AWS_SECRET_ACCESS_KEY|API_KEY|CLIENT_SECRET|ACCESS_TOKEN|SECRET_KEY|DATABASE_PASSWORD)';
 function assignments(s){
  const re=new RegExp('(?:^|[^A-Za-z0-9_.])'+names+'["\\\']?\\s*[:=]\\s*(?:"([^"\\r\\n]{8,512})"|\\\'([^\\\'\\r\\n]{8,512})\\\'|([A-Za-z0-9_./+!@#%-]{8,512})(?=\\s*(?:$|#|[,;}])))','gim');
  const found=[];for(const m of s.matchAll(re)){

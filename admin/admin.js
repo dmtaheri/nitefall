@@ -172,6 +172,7 @@ $('schedule-enable').addEventListener('click',()=>changeSchedule(true));
 $('schedule-disable').addEventListener('click',()=>changeSchedule(false));
 let connectionTicket=0;
 function renderConnections(r){
+ $('connections-ice').textContent=r.betaRelayEnabled===true?'Private Cloudflare beta · TURN relay required · Local matching disabled while hosted beta is enabled. Check Realtime usage in Cloudflare; diagnostics do not store network addresses, SDP, media or chat content.':'Cloudflare STUN · Direct local WebRTC · No TURN relay configured. Direct connections may expose IP addresses to partners. Diagnostics do not store network addresses, SDP, media or chat content.';
  const root=$('connections-metrics');root.replaceChildren();
  const cards=[
  ['Browser attempts',fmt(r.attempts),fmt(r.matches)+' matched pairs'],

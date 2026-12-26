@@ -1,0 +1,171 @@
+NITEFALL — Cloudflare protected Quick Tunnel and TURN private beta
+=================================================================
+This is an opt-in, supervised, invite-only beta on your PERSONAL computer.
+It is not an unrestricted public launch, an age verification system, a
+high-availability hosting service, or a guarantee of zero usage charges.
+No frontend layout, database schema, dependencies or paid service purchases.
+Development and production remain separate. The production controller,
+watchdog, backups, admin authentication and regression workflow are retained.
+Only the web application on 127.0.0.1:3100 can be tunneled. Never tunnel
+port 3000, 3101, 5432, 55432, your home network, work PC or any other service.
+
+1. INSTALL AND TEST (keep both environments online)
+----------------------------------------------------
+Extract into the development Git project.
+  node scripts/Apply-CloudflareBeta.cjs
+  node integration/cloudflare-beta-test.cjs
+  node tests/environment.cjs
+  node tests/sessions.cjs
+  node tests/security-hardening.cjs
+  node tests/location-validation-ui.cjs
+  node tests/stun-ui.cjs
+  node tests/production-release.cjs
+  node integration/dast-status-test.cjs
+  node integration/sast-test.cjs
+  node integration/secret-scanning-test.cjs
+  node integration/production-watchdog-test.cjs
+  node integration/production-lock-recovery-test.cjs
+  node integration/dast.cjs
+  node e2e/run.cjs
+
+The new test uses a real loopback HTTP fixture, simulated Cloudflare responses,
+and a browser-code VM with synthetic peers. No network provider requests, live
+production traffic, database writes, or real video relay in CI. CI has a new
+step "Verify Cloudflare private beta safety". The existing browser and DB
+checks still run. No Cloudflare key, URL or email belongs in GitHub Actions.
+
+After every check passes, inspect intended changes; stage and scan:
+  git status --short
+  git diff --check
+  git add .
+  node scripts/Scan-NitefallSecrets.cjs --staged
+  node scripts/Scan-NitefallSast.cjs --staged
+Stop if blocked; review new SAST review findings. Then commit/push:
+  git commit -m "Add protected Cloudflare private beta and TURN relay"
+  git push origin main
+Wait for ALL exact-commit CI checks to succeed.
+
+2. DEPLOY WITH BETA STILL DISABLED
+---------------------------------
+Do NOT start any public tunnel before CI passes. No new migrations.
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
+Wait for paused, childPid null, release controller lock False, and:
+  Get-NetTCPConnection -LocalPort 3100,3101,55432 -State Listen -ErrorAction SilentlyContinue
+No listeners expected. Then:
+  node scripts/Production-Release.cjs deploy main
+Confirm RELEASE HEALTHY and Ctrl+C in that terminal. Keep watchdog paused
+until setup is complete. No beta variables should be present yet.
+
+3. CLOUDFLARE ACCOUNT AND TEMPORARY BETA TUNNEL
+---------------------------------------------
+Only use known, consenting adult testers. Do NOT advertise the temporary
+URL or invite code. Confirm your ISP and Cloudflare's acceptable-use terms
+permit this use. Prefer an isolated personal VM or spare computer/network
+and never use employer equipment. No firewall or router port forwarding.
+Use the official cloudflared Windows installer:
+  https://developers.cloudflare.com/tunnel/downloads/
+Open a new PowerShell after installation. Verify:
+  cloudflared --version
+  cloudflared tunnel --help
+Require version 2026.9.2 or newer AND the --allowed-mail flag. If unsupported,
+STOP, upgrade, and do not launch an unrestricted tunnel. No domain purchase
+needed for a protected Quick Tunnel, but its address changes after restart.
+
+In the Cloudflare dashboard (https://dash.cloudflare.com), open Realtime >
+TURN Server. Review pricing and whether a payment method is required:
+  https://developers.cloudflare.com/realtime/turn/faq/
+  https://developers.cloudflare.com/realtime/sfu/platform/pricing/
+The 1,000 GB/month shared Realtime allowance is free; overage $0.05/GB.
+No hard spending cap is guaranteed by this update. Do not authorize paid
+usage, add a card, or activate service if unwilling to accept possible charges.
+If acceptable under your budget, create one TURN key for Nitefall beta.
+Keep the key ID and its secret locally. Do not paste them into ChatGPT, Git,
+Discord or screenshots. No key in the frontend.
+  https://developers.cloudflare.com/realtime/turn/generate-credentials/
+
+In a SEPARATE terminal, manually start the email-restricted tunnel:
+  cloudflared tunnel --url http://127.0.0.1:3100 --allowed-mail 'alice@example.com,bob@example.com'
+REPLACE both example emails with exact addresses of consenting adult testers
+(including your own). Never use a wildcard. Keep this window open.
+If cloudflared reports a config conflict or rejects the flag, stop; do not
+remove restrictions or overwrite an unrelated tunnel. The new hostname is
+printed as https://...trycloudflare.com. Record only the hostname, without
+https://, path or slash. Production is still paused, so it cannot serve.
+
+4. CONFIGURE THE PRIVATE PRODUCTION ENVIRONMENT
+----------------------------------------------
+Generate a fresh invitation code on your own computer (share privately with
+approved testers only, separate from TURN key):
+  node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+Open the existing PRIVATE environment file:
+  notepad "$HOME\Documents\Nitefall-Secrets\production\nitefall.env"
+Append exactly four lines and replace every placeholder with the real value.
+Do not alter existing database/admin credentials or commit this file.
+  NITEFALL_BETA_HOST=your_temporary_hostname
+  NITEFALL_BETA_INVITE=your_generated_invitation_code
+  NITEFALL_TURN_KEY_ID=your_cloudflare_key_id
+  NITEFALL_TURN_KEY_API_TOKEN=your_cloudflare_key_secret
+
+Validate without displaying values, from development project:
+  $envFile = "$HOME\Documents\Nitefall-Secrets\production\nitefall.env"
+  node "--env-file=$envFile" -e "if(!require('./cloudflare-beta').betaConfig())process.exit(1);console.log('Private beta configuration valid')"
+If it fails, do not share the env file; correct private values yourself.
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
+  Invoke-RestMethod http://localhost:3100/api/health
+Wait until healthy. The production listener stays on 127.0.0.1. The local
+admin dashboard still works on 127.0.0.1:3101 only. Connections tab now
+reports whether beta relay is configured (not a provider uptime/usage check).
+No local production matchmaking while the remote beta is enabled; this
+prevents a local direct-STUN client from joining a remote relay-only match.
+Development behavior does not change. For operator matchmaking use the
+protected tunnel URL instead.
+
+5. VERIFY BEFORE INVITING ANYONE
+-------------------------------
+Use an external browser/cellular network on a trusted device:
+- A non-allowlisted email must be denied by Cloudflare. An allowed email must
+  require PIN; after that, Nitefall separately requests the invitation code.
+- Incorrect/absent invitation code must not grant access to the app, API or
+  Socket.IO. The code is never put in the URL; beta cookie expires in 4 hours.
+- Correct code grants access to the unchanged Nitefall frontend.
+- No admin dashboard, private data, environment file, PostgreSQL or dev
+  access via the tunnel. Confirm application host and websocket handshake;
+  if tunnel fails or credentials fail, stop and troubleshoot, never relax
+  the origin/auth checks. Cloudflare handles HTTPS web traffic, NOT video.
+- For hosted beta, use manual DMV city or optional GPS; automatic IP lookup
+  is intentionally unavailable because we do not trust forwarded IPs.
+- Hosted matching remains Friday 8–10 PM Eastern. No production override.
+  Test website access today, then real matchmaking with two trusted adults
+  during the scheduled window. Start both browsers with correct permissions,
+  consent, choose nearby cities, match, check both video/audio, chat, Next,
+  Stop and Report/Block. Test Wi-Fi and cellular. Confirm the browser's WebRTC
+  diagnostics report selected local candidate type relay; never paste ICE
+  addresses, SDP or TURN credentials into chat. Check Realtime usage on
+  Cloudflare. Test unavailable relay => cannot join, no direct fallback.
+- Nitefall requests provider credentials only from authenticated beta sockets
+  with 18+ self-confirmation, in the scheduled window. TTL is at most 7,500
+  seconds. Maximum 24 upstream generation attempts per Friday per running
+  process (cached by anonymous session, 4 simultaneous requests), and beta
+  sockets that obtain credentials disconnect at the event closing time.
+  The issuance cap resets on restart; issued credentials can still be copied
+  and used until expiration. This is not a hard bandwidth or spending cap.
+- Watch platform usage throughout the session. Delay launch if provider
+  costs, safety, local isolation, verification or relay behavior are uncertain.
+
+6. SHUT DOWN AFTER BETA
+-----------------------
+Stop tunnel with Ctrl+C first. Then pause production watchdog and await
+paused/unlocked (active calls terminate). Remove all four beta variables
+from the private env file, revoke the beta TURN key in Cloudflare dashboard,
+and resume watchdog. Verify both environments remain online. Check Realtime
+usage afterwards; credential/key revocation may not instantly stop every
+existing allocation. Use a fresh invite code and hostname each new session.
+Never leave the temporary beta running unattended. Public launch will need
+a stable named tunnel/domain or isolated VPS, stronger age assurance,
+moderation coverage, privacy/legal review and validated costs.
+
+Official references:
+  https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/
+  https://developers.cloudflare.com/realtime/turn/generate-credentials/
+  https://developers.cloudflare.com/realtime/turn/faq/
