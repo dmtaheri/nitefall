@@ -1,5 +1,6 @@
 'use strict';
 const net=require('node:net');
+const {betaExpiry}=require('./cloudflare-beta');
 const cities=require('./analytics-cities.json');
 const cityByName=new Map(cities.map(c=>[c[0],c]));
 const TUNNEL='alright-deuce-unusable.ngrok-free.dev';
@@ -46,7 +47,7 @@ function lookupAddress(req){
  const ip=publicIP(forwarded.split(',').at(-1));
  return ip?{mode:'tunnel',ip}:null;
 }
-function parseProvider(data){
+function parseProvider(data,provider='IP.SB'){
  if(!data||typeof data!=='object'||data.error||data.success===false)return {status:'unavailable'};
  const country=String(data.country_code||data.country||'').toUpperCase();
  if(!country)return {status:'unavailable'};
@@ -55,15 +56,47 @@ function parseProvider(data){
  const region=aliases[String(data.region_code||'').toUpperCase().replace(/^US-/,'')]||aliases[String(data.region||'').toUpperCase()];
  if(!region)return {status:data.region_code||data.region?'outside':'unavailable'};
  const label=String(data.city||'').trim().slice(0,60).toLowerCase();
- const named=cities.find(c=>c[0].toLowerCase()===label+', '+region||(region==='DC'&&c[0]==='Washington, DC'&&['washington','washington dc','district of columbia'].includes(label)));
+ const named=cities.find(c=>c[0].toLowerCase()===label+', '+region.toLowerCase()||(region==='DC'&&c[0]==='Washington, DC'&&['washington','washington dc','district of columbia'].includes(label)));
  const lat=data.latitude,lon=data.longitude;
  const chosen=named||nearest(lat,lon,region);
  if(!chosen)return {status:'outside'};
  // IP location is approximate: canonical city midpoint, no raw provider
  // coordinates stored. A provider's precise-looking lat/lon is not GPS.
- return {status:'ready',city:chosen[0],anchor:rounded(chosen[1],chosen[2]),source:'ip',provider:'IP.SB'};
+ return {status:'ready',city:chosen[0],anchor:rounded(chosen[1],chosen[2]),source:'ip',provider};
 }
-function createLocationService({limits,fetcher=globalThis.fetch,now=Date.now}={}){
+// Only the authenticated named beta routed through the existing loopback
+// connector is eligible. Access JWT verification remains at cloudflared.
+// Managed location headers are approximate matchmaking hints, not identity,
+// access control or proof of residency. Never forward the visitor IP.
+function cloudflareEstimate(req,beta,now){
+ if(!beta||!beta.host.startsWith('beta.')||!betaExpiry(req,beta,now))return {status:'unavailable'};
+ const names=['cf-ipcountry','cf-region-code','cf-region','cf-ipcity','cf-iplatitude','cf-iplongitude'];
+ const seen=new Set();
+ for(let i=0;i<(req.rawHeaders||[]).length;i+=2){
+  const name=req.rawHeaders[i].toLowerCase();
+  if(!names.includes(name))continue;
+  if(seen.has(name))return {status:'unavailable'};
+  seen.add(name);
+ }
+ function field(name,max){
+  const value=req.headers[name];
+  if(typeof value!=='string'||value.length>max||/[\x00-\x1f,]/.test(value))return '';
+  return value.trim();
+ }
+ function coordinate(name){
+  const value=field(name,32);
+  return /^-?\d{1,3}(?:\.\d{1,16})?$/.test(value)?Number(value):NaN;
+ }
+ const country=field('cf-ipcountry',2).toUpperCase();
+ if(!/^[A-Z]{2}$/.test(country)||country==='XX')return {status:'unavailable'};
+ if(country!=='US')return {status:'outside'};
+ const regionCode=field('cf-region-code',8),region=field('cf-region',64);
+ if(!regionCode&&!region)return {status:'unavailable'};
+ const city=field('cf-ipcity',80),latitude=coordinate('cf-iplatitude'),longitude=coordinate('cf-iplongitude');
+ if(!city&&!finite(latitude,longitude))return {status:'unavailable'};
+ return parseProvider({country_code:country,region_code:regionCode,region,city,latitude,longitude},'Cloudflare');
+}
+function createLocationService({limits,beta=null,allowDevelopment=true,fetcher=globalThis.fetch,now=Date.now}={}){
  const cache=new Map(),pending=new Map();
  let inflight=0;
  function sweep(){const t=now();for(const [id,row] of cache)if(row.until<=t)cache.delete(id)}
@@ -74,6 +107,18 @@ function createLocationService({limits,fetcher=globalThis.fetch,now=Date.now}={}
   const budget=limits?.take('ipLookup',id);
   if(budget&&!budget.allowed)return {status:'rate-limited',retryAfterMs:budget.retryAfterMs};
   sweep();
+  if(beta&&socket.request?.headers?.host===beta.host){
+   if(!socket.data.betaRelayRequired)return {status:'unavailable'};
+   const estimate=cloudflareEstimate(socket.request,beta,now());
+   // One bounded per-session canonical estimate; never cache proxy headers,
+   // the original IP, raw coordinates or the JWT. Re-evaluate on reconnect.
+   if(estimate.status==='ready'||estimate.status==='outside'){
+    if(!cache.has(id)&&cache.size>=MAX_CACHE)return {status:'unavailable'};
+    cache.set(id,{value:estimate,until:now()+TTL});
+   }else cache.delete(id);
+   return estimate;
+  }
+  if(!allowDevelopment||socket.data.betaRelayRequired)return {status:'unavailable'};
   const address=lookupAddress(socket.request);
   if(!address)return {status:'unavailable'};
   // Cached by session, not by IP; no IP address is retained in the cache.
@@ -122,6 +167,12 @@ function createLocationService({limits,fetcher=globalThis.fetch,now=Date.now}={}
    city=c[0];
   }else if(data.source==='ip'){
    if('lat' in data||'lon' in data)return {status:'invalid-location'};
+   if(beta&&socket.request?.headers?.host===beta.host){
+    if(!socket.data.betaRelayRequired)return {status:'location-refresh'};
+    const estimate=cloudflareEstimate(socket.request,beta,now());
+    const cached=cache.get(sid(socket));
+    if(estimate.status!=='ready'||cached?.value.city!==estimate.city||cached?.value.provider!=='Cloudflare')return {status:'location-refresh'};
+   }else if(!allowDevelopment||socket.data.betaRelayRequired)return {status:'location-refresh'};
    const row=cache.get(sid(socket));
    if(!row||row.until<=now()||row.value.status!=='ready')return {status:'location-refresh'};
    anchor=row.value.anchor;city=row.value.city;

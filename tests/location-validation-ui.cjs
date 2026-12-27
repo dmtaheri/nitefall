@@ -30,7 +30,7 @@ const tick=()=>new Promise(setImmediate);
 
 (async()=>{
  await tick();cameraMode='allowed';
- const events=[],listeners={};let ipReply={status:'ready',city:'Bethesda, MD',anchor:{lat:39,lon:-77.1}},joinReply={status:'waiting'},pendingLookup=null;
+ const events=[],listeners={};let ipReply={status:'ready',city:'Bethesda, MD',anchor:{lat:39,lon:-77.1},provider:'Cloudflare'},joinReply={status:'waiting'},pendingLookup=null;
  context.mock={connected:true,on(n,fn){listeners[n]=fn},emit(name,...args){
   events.push([name,args]);
   if(name==='location:ip'){
@@ -41,7 +41,7 @@ const tick=()=>new Promise(setImmediate);
  },timeout(){return this}};
  assert.equal(run('ipStatus'),'idle','live IP waits for authenticated socket');
  run('attachLiveMatchmaking(mock)');listeners.connect();await tick();
- assert.equal(run('locationSource'),'ip');assert.equal(run('locationTitle()'),'Bethesda, MD');
+ assert.equal(run('locationSource'),'ip');assert.equal(run('locationTitle()'),'Bethesda, MD');assert.equal(run('ipProvider'),'Cloudflare');assert.match(run('locationDetail()'),/Cloudflare/);
  run('approved=true;liveMediaConsent=true;lastMatchActionAt=-Infinity');
  click('preview-media');await tick();click('demo-start');
  const j=events.filter(e=>e[0]==='queue:join').at(-1)[1][0];

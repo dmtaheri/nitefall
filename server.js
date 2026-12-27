@@ -72,7 +72,7 @@ const connections=createConnectionStats();
 const allowBetaTest=config.name==='production'&&Boolean(beta)&&beta.host.startsWith('beta.');
 const schedule=createFridaySchedule({allowBetaTest,onBetaEvent:(event,details)=>eventLog.record(event,null,details)});
 const attachBetaTurn=createBetaTurn(beta,schedule);
-const locations=createLocationService({limits});
+const locations=createLocationService({limits,beta,allowDevelopment:config.name==='development'});
 const io = new Server(server, {
     maxHttpBufferSize:131072,
     perMessageDeflate:false,
