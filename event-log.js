@@ -9,6 +9,7 @@ const RETENTION=14;
 const events=Object.freeze({
     'server-started':'info','server-stopped':'info','admin-started':'info',
     'db-probe-recovered':'info','cleanup-success':'info',
+    'beta-test-started':'info','beta-test-stopped':'info','beta-test-expired':'info',
     'db-connection-error':'error','analytics-connection-error':'error',
     'analytics-write-failed':'error','session-operation-failed':'error','session-auth-failed':'error',
     'block-write-failed':'error','report-write-failed':'error','public-http-error':'error',
@@ -40,6 +41,10 @@ function sanitize(row){
         if(count(row.sessions)===null||count(row.blocks)===null)return null;
         out.sessions=row.sessions;out.blocks=row.blocks;
     }
+    if(row.event==='beta-test-started'){
+        if(![15,30,60].includes(row.minutes))return null;
+        out.minutes=row.minutes;
+    }
     return out;
 }
 function createEventLog({directory=defaultLogDir(),now=Date.now,maxBytes=MAX_BYTES,retentionDays=RETENTION}={}){
@@ -68,7 +73,7 @@ function createEventLog({directory=defaultLogDir(),now=Date.now,maxBytes=MAX_BYT
         // Suppress repetitive errors per event, not per client. No identifiers.
         if(level!=='info'&&last.has(event)&&t-last.get(event)<10000){suppressed++;return false}
         if(level!=='info')last.set(event,t);
-        const row=sanitize({time:new Date(t).toISOString(),level,event,code:safeCode(error),sessions:counts?.sessions,blocks:counts?.blocks});
+        const row=sanitize({time:new Date(t).toISOString(),level,event,code:safeCode(error),sessions:counts?.sessions,blocks:counts?.blocks,minutes:counts?.minutes});
         if(!row)return false;
         const line=JSON.stringify(row)+'\n';
         try{
@@ -89,7 +94,7 @@ function createEventLog({directory=defaultLogDir(),now=Date.now,maxBytes=MAX_BYT
             const names=(await fs.promises.readdir(directory)).filter(n=>{
                 const m=namePattern.exec(n);return m&&validDay(m[1])&&m[1]>=cutoff&&m[1]<=day(now());
             }).sort().reverse().slice(0,retentionDays);
-            let bytes=0,files=0,errors=0,warnings=0,latestCleanup=null,lastError=null;const recent=[];
+            let bytes=0,files=0,errors=0,warnings=0,latestCleanup=null,lastError=null;const recent=[],betaActivity=[];
             for(const name of names){
                 const file=path.join(directory,name),st=await fs.promises.lstat(file);
                 if(!st.isFile()||st.isSymbolicLink())continue;
@@ -106,10 +111,11 @@ function createEventLog({directory=defaultLogDir(),now=Date.now,maxBytes=MAX_BYT
                     if(row.level==='warn')warnings++;
                     if(!latestCleanup&&['cleanup-success','cleanup-deferred'].includes(row.event))latestCleanup=row;
                     if(recent.length<50)recent.push(row);
+                    if(row.event.startsWith('beta-test-')&&betaActivity.length<50)betaActivity.push(row);
                 }
             }
-            return {status:degraded?'degraded':'ready',files,bytes,errors,warnings,suppressed,retentionDays,latestCleanup,lastError,recent};
-        }catch{warn();return {status:'unavailable',files:null,bytes:null,errors:null,warnings:null,suppressed,retentionDays,latestCleanup:null,lastError:null,recent:[]}}
+            return {status:degraded?'degraded':'ready',files,bytes,errors,warnings,suppressed,retentionDays,latestCleanup,lastError,recent,betaActivity};
+        }catch{warn();return {status:'unavailable',files:null,bytes:null,errors:null,warnings:null,suppressed,retentionDays,latestCleanup:null,lastError:null,recent:[],betaActivity:[]}}
     }
     return {record,snapshot};
 }

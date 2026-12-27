@@ -77,9 +77,9 @@
         <p id="schedule-status" class="panel-note" role="status">Loading schedule…</p>
         <div class="metrics" id="schedule-metrics"></div>
         <section class="panel">
-          <div class="panel-head"><h2>Private testing override</h2></div>
-          <p class="panel-note">The normal schedule is enforced by the server. Enable a one-hour test window for invited testers only. It expires automatically and resets on Node restart. Turning it off restores the regular Friday schedule immediately. Existing conversations can finish; waiting searches end when matchmaking closes.</p>
-          <div class="panel-head"><button class="primary" id="schedule-enable" disabled>Enable 1-hour test</button><button id="schedule-disable" disabled>Return to Friday schedule</button></div>
+          <div class="panel-head"><h2 id="schedule-control-title">Private Beta Test Window</h2></div>
+          <p class="panel-note" id="schedule-control-note">Loading test controls…</p>
+          <div class="panel-head"><label id="schedule-duration-label" hidden>Duration <select id="schedule-duration" disabled><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="60">60 minutes</option></select></label><button class="primary" id="schedule-enable" disabled>Start test window</button><button id="schedule-disable" disabled>End test window</button></div>
         </section>
       </section>
       <section id="connections" class="view" hidden>
@@ -149,6 +149,7 @@
       </section>
       <section id="activity" class="view" hidden>
         <div class="panel"><div class="panel-head"><h2>Moderation activity</h2></div><p class="panel-note">Latest 100 actions recorded through this dashboard. Earlier manual SQL actions are not included.</p><div id="activity-table" class="table-wrap"></div></div>
+        <section class="panel"><div class="panel-head"><h2>Private beta test activity</h2></div><p class="panel-note" id="beta-activity-status">Latest 50 retained test events (14-day local log).</p><div id="beta-activity-table" class="table-wrap"></div></section>
       </section>
       <footer>Private local test · No video, audio or text message archives</footer>
     </main>

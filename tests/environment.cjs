@@ -35,7 +35,7 @@ async function main(){
   assert.notEqual(prodDir,devDir);assert.equal(path.basename(path.dirname(prodDir)),'Nitefall-Production');
   const schedule={snapshot:()=>({matchingOpen:false}),setOverride:()=>{throw Error('Must not mutate production override')}};
   const store=createAdminStore(null,()=>{},null,null,schedule,()=>{},{},{allowScheduleOverride:false});
-  assert.deepEqual(store.schedule(),{matchingOpen:false});
+  assert.deepEqual(store.schedule(),{matchingOpen:false,scheduleMode:'disabled'});
   assert.throws(()=>store.setSchedule({enabled:true}),e=>e.status===409);
   const row={db:'nitefall',role:'nitefall_app',port:55432,environment:'production'};
   const fake=r=>({query:async()=>({rows:[r]})});

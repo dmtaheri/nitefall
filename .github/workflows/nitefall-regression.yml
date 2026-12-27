@@ -99,3 +99,4 @@ jobs:
         run: |
           node integration/cloudflare-beta-test.cjs
           node integration/cloudflare-named-test.cjs
+          node integration/private-beta-window-test.cjs

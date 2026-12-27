@@ -84,7 +84,10 @@ function render(){
   }));
  }else if(activeTab==='bans'){
   table('ban-table',['Session ID','Reason','Status','Issued','Expires','Actions'],data.bans.map(r=>[idCell(r.session_id),label(r.reason),banStatus(r),dt(r.created_at),r.expires_at?dt(r.expires_at):'Indefinite',controls(r.active?button('Lift ban',()=>lift(r)):null)]));
- }else if(activeTab==='activity')table('activity-table',['Action','Session','Report','Reason','Time'],activityRows(data.actions));
+ }else if(activeTab==='activity'){
+  table('activity-table',['Action','Session','Report','Reason','Time'],activityRows(data.actions));
+  loadBetaActivity();
+ }
 }
 async function refresh(){
  if(!csrf||refreshBusy||busy)return;const ticket=generation;refreshBusy=true;$('refresh').disabled=true;
@@ -140,31 +143,50 @@ async function loadAnalytics(){
  catch(e){if(ticket===analyticsTicket&&session===generation)$('analytics-status').textContent='Analytics unavailable. Data may be stale. '+e.message}
 }
 $('analytics-range').addEventListener('change',()=>{$('analytics-status').textContent='Loading selected date range…';loadAnalytics()});
-let scheduleTicket=0,scheduleBusy=false;
+let betaActivityTicket=0;
+async function loadBetaActivity(){
+ const ticket=++betaActivityTicket,session=generation;
+ try{
+  const result=await api('schedule-activity');
+  if(ticket!==betaActivityTicket||session!==generation||activeTab!=='activity')return;
+  table('beta-activity-table',['Time','Event','Duration'],(result.events||[]).map(e=>[dt(e.time),label(e.event),e.minutes?e.minutes+' minutes':'—']));
+  $('beta-activity-status').textContent=result.status==='ready'?'Latest 50 retained test events (14-day local log).':'Activity logging is '+label(result.status)+'. History may be incomplete.';
+ }catch(e){if(ticket===betaActivityTicket&&session===generation&&activeTab==='activity')$('beta-activity-status').textContent='Test activity unavailable. '+e.message}
+}
+let scheduleTicket=0,scheduleBusy=false,scheduleMode='disabled';
 const easternDate=value=>new Date(value).toLocaleString('en-US',{timeZone:'America/New_York',weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 function renderSchedule(r){
  const root=$('schedule-metrics');root.replaceChildren();
  const cards=[
  ['Matchmaking',r.matchingOpen?'Open':'Closed',r.testUntil?'Private testing override active':'Normal Friday schedule'],
  ['Friday session',r.scheduledOpen?'Live':'Upcoming',easternDate(r.start)+' – '+easternDate(r.end)],
- ['Testing override',r.testUntil?'Enabled':'Off',r.testUntil?'Expires '+easternDate(r.testUntil):'Restarts always disable override']
+ [r.scheduleMode==='beta'?'Beta test window':'Testing override',r.testUntil?'Enabled':'Off',r.testUntil?'Expires '+easternDate(r.testUntil)+' · '+Math.max(0,Math.ceil((r.testUntil-r.serverNow)/60000))+' min left':'Restarts always disable override']
  ];
  for(const [name,value,note] of cards){const a=element('article');a.append(element('span',name),element('strong',value),element('small',note));root.append(a)}
  $('schedule-status').textContent='Server time: '+easternDate(r.serverNow)+' · Fridays, 8–10 PM ET'+(r.lastChangedAt?' · Last override change: '+easternDate(r.lastChangedAt):'');
- $('schedule-enable').disabled=scheduleBusy||!!r.testUntil;
- $('schedule-disable').disabled=scheduleBusy||!r.testUntil;
+ scheduleMode=r.scheduleMode||'disabled';
+ const beta=scheduleMode==='beta',dev=scheduleMode==='development',active=beta?!!r.betaTestUntil:!!r.testUntil;
+ $('schedule-control-title').textContent=dev?'Development test override':'Private Beta Test Window';
+ $('schedule-control-note').textContent=beta?'Cloudflare Access and invitation authentication remain required. Test windows expire automatically, close test calls and reset on restart. Normal Friday sessions are unchanged. TURN usage is metered; stop the window when finished. Refresh tester pages before a new window.':dev?'Development only: enable the existing one-hour local test override. Existing conversations can finish; waiting searches end when matchmaking closes.':'Private beta testing is not configured for this environment.';
+ $('schedule-duration-label').hidden=!beta;
+ $('schedule-duration').disabled=scheduleBusy||!beta||active;
+ $('schedule-enable').textContent=dev?'Enable 1-hour test':'Start test window';
+ $('schedule-disable').textContent=dev?'Return to Friday schedule':'End test window';
+ $('schedule-enable').disabled=scheduleBusy||(!beta&&!dev)||active||(beta&&r.scheduledOpen);
+ $('schedule-disable').disabled=scheduleBusy||(!beta&&!dev)||!active;
 }
 async function loadSchedule(){
  if(!csrf||activeTab!=='schedule'||scheduleBusy)return;
  const ticket=++scheduleTicket,session=generation;
  try{const result=await api('schedule');if(ticket===scheduleTicket&&session===generation&&activeTab==='schedule')renderSchedule(result)}
- catch(e){if(ticket===scheduleTicket&&session===generation){$('schedule-status').textContent='Schedule unavailable. '+e.message;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true}}
+ catch(e){if(ticket===scheduleTicket&&session===generation){$('schedule-status').textContent='Schedule unavailable. '+e.message;scheduleMode='disabled';$('schedule-duration').disabled=true;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true}}
 }
 async function changeSchedule(enabled){
- if(scheduleBusy||!csrf)return;
- if(!confirm(enabled?'Open matchmaking for all invited testers for one hour?':'Return to the normal Friday schedule?'))return;
- scheduleBusy=true;++scheduleTicket;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true;
- try{await api('schedule',{enabled});notice(enabled?'Private test window enabled.':'Normal Friday schedule restored.')}
+ if(scheduleBusy||!csrf||scheduleMode==='disabled')return;
+ const beta=scheduleMode==='beta',minutes=Number($('schedule-duration').value);
+ if(!confirm(enabled?(beta?'Open private beta matchmaking for '+minutes+' minutes?':'Open development matchmaking for one hour?'):(beta?'End the private beta window and active test calls?':'Return to the normal Friday schedule?')))return;
+ scheduleBusy=true;++scheduleTicket;$('schedule-duration').disabled=true;$('schedule-enable').disabled=true;$('schedule-disable').disabled=true;
+ try{await api('schedule',beta?(enabled?{action:'start-beta',minutes:String(minutes)}:{action:'stop-beta'}):{enabled});notice(enabled?'Private test window enabled.':'Normal Friday schedule restored.')}
  catch(e){notice(e.message,true)}
  finally{scheduleBusy=false;loadSchedule()}
 }

@@ -69,7 +69,8 @@ server.maxHeadersCount=80;
 server.keepAliveTimeout=5000;
 const limits=createRateLimits();
 const connections=createConnectionStats();
-const schedule=createFridaySchedule();
+const allowBetaTest=config.name==='production'&&Boolean(beta)&&beta.host.startsWith('beta.');
+const schedule=createFridaySchedule({allowBetaTest,onBetaEvent:(event,details)=>eventLog.record(event,null,details)});
 const attachBetaTurn=createBetaTurn(beta,schedule);
 const locations=createLocationService({limits});
 const io = new Server(server, {
@@ -145,7 +146,8 @@ let lastScheduleKey='',lastSchedulePush=0;
 function publishSchedule(force=false){
     const state=schedule.snapshot();
     registerMatchmaking.drainClosedQueue(io,analytics,state);
-    const key=JSON.stringify([state.start,state.scheduledOpen,state.testUntil,state.matchingOpen]);
+    attachBetaTurn.enforce(io.of('/').sockets.values(),state);
+    const key=JSON.stringify([state.start,state.scheduledOpen,state.testUntil,state.matchingOpen,state.betaTestId]);
     if(force||key!==lastScheduleKey||state.serverNow-lastSchedulePush>=15000){
         lastScheduleKey=key;lastSchedulePush=state.serverNow;
         io.emit('session:schedule',state);
@@ -196,7 +198,8 @@ async function startPrivateAdmin() {
         await adminPool.query('SELECT id, status FROM nitefall.reports LIMIT 0');
         await adminPool.query('SELECT session_id, reason FROM nitefall.bans LIMIT 0');
         await adminPool.query('SELECT id FROM nitefall.moderation_actions LIMIT 0');
-        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>({...connections.snapshot(),betaRelayEnabled:Boolean(beta)}),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride});
+        const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>({...connections.snapshot(),betaRelayEnabled:Boolean(beta)}),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride,allowBetaTest,
+            readScheduleActivity:()=>eventLog.snapshot()});
         const privateServer=createAdminServer({password,store,port:config.adminPort,cookieName:config.adminCookie});
         privateServer.on('error',err=>{
             logEvent('admin-listener-error',err);
@@ -267,6 +270,7 @@ async function start() {
         const pendingCleanup=cleanup.stop();
         systemHealth.stop();
         const timeout=setTimeout(()=>process.exit(0),15000);timeout.unref();
+        if(schedule.snapshot().betaTestId!==null)schedule.stopBetaTest();
         io.disconnectSockets(true);
         try{
             // Flush the previous batch, then any events from disconnects.

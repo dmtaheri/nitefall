@@ -30,12 +30,13 @@ async function main(){
   assert.equal((await request('/',{extra:{'cf-access-jwt-assertion':undefined}})).status,403);
   assert.equal((await request('/?utm_source=example')).headers.location,'/beta');
   assert.equal((await request('/beta?utm_source=example')).headers.location,'/beta');
-  assert.equal((await request('/beta')).status,200);
+  const form=await request('/beta');assert.equal(form.status,200);assert.equal(form.headers['referrer-policy'],'same-origin');
   assert.equal((await request('/api/session')).status,403);
   assert.equal((await request('/socket.io/?EIO=4')).status,403);
   const post=(invite,extra={})=>{const body='invite='+invite;return request('/beta',{method:'POST',body,extra:{Origin:origin,'Content-Type':'application/x-www-form-urlencoded','Content-Length':Buffer.byteLength(body),...extra}})};
   assert.equal((await post(cfg.invite,{'cf-access-jwt-assertion':undefined})).status,403);
   assert.equal((await post('wrong')).status,403);
+  assert.equal((await post(cfg.invite,{Origin:'null'})).status,403);
   const good=await post(cfg.invite);assert.equal(good.status,303);
   const set=good.headers['set-cookie'][0];assert.match(set,/Secure; HttpOnly; SameSite=Strict/);
   assert.equal((await request('/',{extra:{Cookie:set.split(';')[0]}})).status,200);

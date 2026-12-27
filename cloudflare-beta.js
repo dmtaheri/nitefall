@@ -1,5 +1,6 @@
 'use strict';
 const {createHmac,timingSafeEqual,randomBytes}=require('node:crypto');
+const {turnWindow}=require('./friday-schedule');
 const COOKIE='__Host-nitefall_beta';
 const HOST=/^[a-z0-9](?:[a-z0-9-]{0,60}[a-z0-9])?\.trycloudflare\.com$/;
 // Reserve beta.<registered-domain> for hosted beta; exact configured host is still checked.
@@ -126,35 +127,56 @@ async function generateIce(config,ttl,fetcher){
  return validatedIce(JSON.parse(Buffer.concat(chunks).toString('utf8')));
 }
 function createBetaTurn(config,schedule,{fetcher=globalThis.fetch,now=Date.now}={}){
- const entries=new Map(),pending=new Set();let window=0,issued=0;
- return function attach(socket){
+ const entries=new Map(),pending=new Set();
+ let cacheWindow=null,budgetWeek=null,issuedFriday=0,issuedBeta=0;
+ function advance(state,key){
+  if(cacheWindow!==key){cacheWindow=key;entries.clear()}
+  if(budgetWeek!==state.start){budgetWeek=state.start;issuedFriday=0;issuedBeta=0}
+ }
+ function attach(socket){
   if(!config||!socket.data.betaRelayRequired)return;
   let cutoff;
   socket.on('disconnect',()=>clearTimeout(cutoff));
-  function cutoffAt(end){clearTimeout(cutoff);cutoff=setTimeout(()=>socket.disconnect(true),Math.max(0,end-now()));cutoff.unref?.()}
+  function grant(key,end,row){
+   socket.data.turnUntil=row.until;socket.data.betaTurnWindow=key;
+   clearTimeout(cutoff);cutoff=setTimeout(()=>socket.disconnect(true),Math.max(0,end-now()));cutoff.unref?.();
+  }
   socket.on('rtc:credentials',async(data,reply)=>{
    if(typeof reply!=='function')return;
    const answer=(status,more={})=>reply({status,...more});
-   const t=now(),state=schedule.snapshot(),id=socket.data.sessionId;
-   if(data?.adultConfirmed!==true||!socket.connected||!id||socket.data.sessionExpiresAt<=t||!state.scheduledOpen||!Number.isFinite(state.openUntil)||
+   const t=now(),state=schedule.snapshot(),id=socket.data.sessionId,key=turnWindow(state);
+   if(data?.adultConfirmed!==true||!socket.connected||!id||socket.data.sessionExpiresAt<=t||!key||!Number.isFinite(state.openUntil)||
       state.openUntil<=t)return answer('unavailable');
-   if(window!==state.start){window=state.start;issued=0;entries.clear()}
-   if(entries.has(id)){
-    const row=entries.get(id);socket.data.turnUntil=row.until;cutoffAt(state.openUntil);return answer('ready',{iceServers:row.iceServers});
+   advance(state,key);
+   const cached=entries.get(id);
+   if(cached&&cached.until>t+30000){
+    grant(key,state.openUntil,cached);return answer('ready',{iceServers:cached.iceServers});
    }
-   if(pending.has(id)||pending.size>=4||issued>=24)return answer('unavailable');
-   // One attempt per budget slot, even on upstream error. No retry loops.
-   issued++;pending.add(id);
-   const ttl=Math.max(60,Math.min(7500,Math.ceil((state.openUntil-t)/1000)+120));
+   const isTest=key.startsWith('beta:');
+   if((isTest&&state.openUntil-t<60000)||pending.has(id)||pending.size>=4||(isTest?issuedBeta:issuedFriday)>=24)return answer('unavailable');
+   // Test windows share a weekly issuance budget, so reopening doesn't reset it.
+   if(isTest)issuedBeta++;else issuedFriday++;
+   pending.add(id);
+   const ttl=Math.max(60,Math.min(7500,Math.ceil((state.openUntil-t)/1000)+(isTest?0:120)));
    try{
-    const iceServers=await generateIce(config,ttl,fetcher);
-    if(!iceServers||!socket.connected||socket.data.sessionExpiresAt<=now()||!schedule.snapshot().scheduledOpen)return answer('unavailable');
-    const until=t+ttl*1000;
-    entries.set(id,{iceServers,until});socket.data.turnUntil=until;cutoffAt(state.openUntil);
+    const iceServers=await generateIce(config,ttl,fetcher),latest=schedule.snapshot(),completed=now();
+    if(!iceServers||!socket.connected||socket.data.sessionExpiresAt<=completed||turnWindow(latest)!==key||
+       latest.openUntil!==state.openUntil||latest.openUntil<=completed||cacheWindow!==key)return answer('unavailable');
+    const row={iceServers,until:t+ttl*1000};
+    if(row.until<=completed+30000)return answer('unavailable');
+    entries.set(id,row);grant(key,state.openUntil,row);
     return answer('ready',{iceServers});
    }catch{return answer('unavailable')}
    finally{pending.delete(id)}
   });
  }
+ // Immediate admin stop and one-second schedule polling both use this path.
+ attach.enforce=(sockets,state)=>{
+  const key=turnWindow(state);advance(state,key);
+  for(const socket of sockets){
+   if(socket.data?.betaRelayRequired&&socket.data.betaTurnWindow&&socket.data.betaTurnWindow!==key)socket.disconnect(true);
+  }
+ };
+ return attach;
 }
 module.exports={betaConfig,betaOrigin,issueCookie,betaExpiry,createBetaGate,createBetaTurn,validatedIce};

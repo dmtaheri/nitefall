@@ -106,6 +106,7 @@ function createAdminServer({password,store,port=PORT,now=Date.now,cookieName='ni
             if(!session)return json(res,401,{error:'Administrator login required.'});
             if(req.method==='GET'&&route==='/api/session')return json(res,200,{csrf:session.csrf});
             if(req.method==='GET'&&route==='/api/schedule')return json(res,200,await store.schedule());
+            if(req.method==='GET'&&route==='/api/schedule-activity')return json(res,200,await store.scheduleActivity());
             if(req.method==='GET'&&route==='/api/connections')return json(res,200,await store.connections());
             if(req.method==='GET'&&route==='/api/dast')return json(res,200,await store.dast());
             if(req.method==='GET'&&route==='/api/sast')return json(res,200,await store.sast());
