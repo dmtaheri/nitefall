@@ -64,7 +64,7 @@ function createBetaGate(config,{now=Date.now}={}){
   if(!config||req.headers.host!==config.host)return next();
   const origin=betaOrigin(req,config);
   function headers(){
-   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','no-referrer');
+   res.setHeader('Cache-Control','no-store');res.setHeader('Referrer-Policy','same-origin');
    res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('X-Frame-Options','DENY');
    res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Strict-Transport-Security','max-age=86400');
    res.setHeader('Permissions-Policy','camera=(), microphone=(), geolocation=()');
