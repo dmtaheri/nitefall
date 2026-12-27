@@ -94,6 +94,7 @@ async function connected(p){
         const inbound=[...stats.values()].filter(s=>s.type==='inbound-rtp'&&s.packetsReceived>0);
         return ['audio','video'].every(k=>inbound.some(s=>(s.kind||s.mediaType)===k));
     },'Actual incoming audio and video RTP packets',undefined,12000);
+    await check(p,()=>{const v=document.querySelector('#remote-video');return !!v&&!v.muted&&!v.paused&&v.volume>0&&micLive()&&!livePeer.muted},'Both microphones and partner playback on by default');
     await visible(action(p,'next'));
 }
 async function matchId(p){return p.evaluate(()=>current?.live?current.id:null)}
@@ -166,6 +167,8 @@ async function main(){
             const first=await matchId(a);
             assert.ok(first);assert.equal(await matchId(b),first);
             assert.equal(f.stats().conversations,1);
+            assert.equal(await action(a,'remote-sound').count(),0,'No redundant partner sound button while audio is playing');
+            assert.equal(await action(b,'remote-sound').count(),0,'No redundant partner sound button on either side');
             await chat(a,b,'Hello from the mobile browser');
             await chat(b,a,'<b>Literal chat text</b>');
             assert.equal(await a.locator('#chat .bubble b').count(),0,'Chat must render text, not HTML');

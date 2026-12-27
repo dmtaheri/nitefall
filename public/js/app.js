@@ -668,7 +668,7 @@ async function applyDevices(){
 }
 function applyPartnerVolume(){const remote=$('#remote-video');if(remote)remote.volume=partnerVolume/100}
 function openCallOptions(){
- openUtility('call-options','Call options','<p class="utility-note">Network: <strong id="network-quality-detail">'+esc(browserNetworkQuality().label)+'</strong>. This is a browser estimate, not measured video-call quality.</p><label class="field">Partner volume <b id="partner-volume-value">'+partnerVolume+'%</b><input type="range" name="partnerVolume" min="0" max="100" step="5" value="'+partnerVolume+'"></label><p class="utility-note">Saved for this session. No remote audio is playing in the prototype.</p><div class="utility-secondary"><p class="utility-note">Keyboard: Space = Next · Esc = Stop. Shortcuts are disabled while typing, using controls or in a popup.</p><p class="utility-note">Test connection behavior with the fictional guest.</p><div class="utility-actions">'+btn('Test interruption','demo-interruption','outline')+btn('Test disconnect','demo-disconnect','outline')+'</div></div><div class="utility-actions">'+btn('Done','close')+'</div>')
+ openUtility('call-options','Call options','<p class="utility-note">Network: <strong id="network-quality-detail">'+esc(browserNetworkQuality().label)+'</strong>. This is a browser estimate, not measured video-call quality.</p><label class="field">Partner volume <b id="partner-volume-value">'+partnerVolume+'%</b><input type="range" name="partnerVolume" min="0" max="100" step="5" value="'+partnerVolume+'"></label><p class="utility-note">Saved for this session. Adjust the volume of your matched partner.</p><div class="utility-secondary"><p class="utility-note">Keyboard: Space = Next · Esc = Stop. Shortcuts are disabled while typing, using controls or in a popup.</p><p class="utility-note">Test connection behavior with the fictional guest.</p><div class="utility-actions">'+btn('Test interruption','demo-interruption','outline')+btn('Test disconnect','demo-disconnect','outline')+'</div></div><div class="utility-actions">'+btn('Done','close')+'</div>')
 }
 function shareAddress(){
  try{const url=new URL(window.location.href);if(!['http:','https:'].includes(url.protocol))return '';url.hash='';url.search='';return url.href}catch{return ''}
@@ -1351,7 +1351,7 @@ let liveMediaConsent=false,liveConsentKeep=true,livePeer=null;
 function requestLiveMediaConsent(keep){
  liveConsentKeep=keep;
  openUtility('live-video-consent','Share camera &amp; microphone',
- '<p class="utility-note">This private test sends your camera and microphone to your matched browser after you start. Next may share them with a new matched test browser. Stop ends sharing. Only previewing your camera does not transmit it. Hosted Cloudflare beta calls require encrypted TURN relay; local STUN-only tests may reveal your public IP address to your partner.</p><p class="utility-note">Use trusted adult testers only. Partner sound starts muted to prevent feedback; use headphones before enabling it.</p><div class="utility-actions">'+btn('Cancel','close','outline')+btn('Agree &amp; continue','live-video-accept')+'</div>')
+ '<p class="utility-note">This private test sends your camera and microphone to your matched browser after you start. Next may share them with a new matched test browser. Stop ends sharing. Only previewing your camera does not transmit it. Hosted Cloudflare beta calls require encrypted TURN relay; local STUN-only tests may reveal your public IP address to your partner.</p><p class="utility-note">Use trusted adult testers only. Partner sound starts on when your browser allows it. Use headphones to prevent feedback; you can mute your microphone or adjust partner volume in Call options.</p><div class="utility-actions">'+btn('Cancel','close','outline')+btn('Agree &amp; continue','live-video-accept')+'</div>')
 }
 function activePeer(p){return !!p&&livePeer===p&&page==='date'&&current?.live&&current.id===p.matchId}
 function closeLivePeer(){
@@ -1383,7 +1383,12 @@ function rtcWork(p,fn){
 }
 function attachRemoteMedia(){
  const p=livePeer,v=$('#remote-video');if(!activePeer(p)||!v)return;
- try{if(v.srcObject!==p.remote)v.srcObject=p.remote;v.muted=p.muted;v.volume=partnerVolume/100;v.playsInline=true;v.play?.()?.catch(()=>{if(v.isConnected!==false)v.controls=true})}catch{}
+ try{if(v.srcObject!==p.remote)v.srcObject=p.remote;v.muted=p.muted;v.volume=partnerVolume/100;v.playsInline=true;v.play?.()?.catch(error=>{
+  if(!activePeer(p)||$('#remote-video')!==v||v.isConnected===false)return;
+  // Respect autoplay restrictions; retry muted and keep the explicit sound button.
+  if(error?.name==='NotAllowedError'&&!p.muted){p.muted=true;render();return}
+  v.controls=true;
+ })}catch{}
 }
 function syncLiveMedia(){
  const p=livePeer;if(!activePeer(p))return;
@@ -1406,7 +1411,7 @@ function startLivePeer(data){
   if(relay&&(!liveRelayConfig||liveRelayConfig.requestId!==data.requestId))throw Error('Private relay required');
   const pc = new RTCPeerConnection(relay?{iceServers:liveRelayConfig.iceServers,iceTransportPolicy:'relay'}:{ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] });
   if(relay)liveRelayConfig=null;
-  p={pc,matchId:data.matchId,remote:new MediaStream(),muted:true,chain:Promise.resolve(),
+  p={pc,matchId:data.matchId,remote:new MediaStream(),muted:false,chain:Promise.resolve(),
    pending:[],senders:{},desired:{},timer:null,disconnectTimer:null,initiator:data.initiator===true,state:'connecting'};
   livePeer=p;
   const video=cameraStream.getVideoTracks().find(t=>t.readyState==='live');
@@ -1454,7 +1459,7 @@ function receiveRtc(data){
  })
 }
 function toggleRemoteSound(){
- const p=livePeer;if(!activePeer(p))return;p.muted=!p.muted;render();attachRemoteMedia()
+ const p=livePeer;if(!activePeer(p)||!p.muted)return;p.muted=false;render()
 }
 
 // Live safety actions are tied to a server-verified recent match.
@@ -1548,7 +1553,7 @@ function liveMatchView(){
  roomControl('Stop','End match','end','close','studio-stop')+
  roomControl('Report','End chat · report or block','report','flag','studio-pref');
  const peer=livePeer,hasVideo=!!peer?.remote.getVideoTracks().length,connected=peer?.state==='connected';
- const partner='<div class="studio-video studio-partner '+(hasVideo?'studio-live':'')+'">'+(hasVideo?'<video id="remote-video" class="studio-live-video" autoplay playsinline webkit-playsinline '+(peer.muted?'muted':'')+' aria-label="Partner live video"></video>':'')+'<div class="studio-video-label"><span>Other person</span><span class="'+(connected?'studio-active':'studio-reconnect-badge')+'">'+(connected?'Live · Private test':peer?.state==='reconnecting'?'Reconnecting':'Connecting video…')+'</span></div>'+(hasVideo?'':'<div class="studio-center studio-room-center">'+ic('video')+'<h1>Match found!</h1><p>Establishing your private video connection…</p></div>')+(hasVideo?'<div class="studio-media-strip">'+btn(peer.muted?'Unmute partner':'Mute partner','remote-sound','white','volume')+'</div>':'')+'<div class="studio-video-bottom">'+(connected?'Live video · Private localhost test':'Private video test')+'</div></div>';
+ const partner='<div class="studio-video studio-partner '+(hasVideo?'studio-live':'')+'">'+(hasVideo?'<video id="remote-video" class="studio-live-video" autoplay playsinline webkit-playsinline '+(peer.muted?'muted':'')+' aria-label="Partner live video"></video>':'')+'<div class="studio-video-label"><span>Other person</span><span class="'+(connected?'studio-active':'studio-reconnect-badge')+'">'+(connected?'Live · Private test':peer?.state==='reconnecting'?'Reconnecting':'Connecting video…')+'</span></div>'+(hasVideo?'':'<div class="studio-center studio-room-center">'+ic('video')+'<h1>Match found!</h1><p>Establishing your private video connection…</p></div>')+(hasVideo&&peer.muted?'<div class="studio-media-strip">'+btn('Enable audio','remote-sound','white','volume')+'</div>':'')+'<div class="studio-video-bottom">'+(connected?'Live video · Private localhost test':'Private video test')+'</div></div>';
  const messages=connectionLine(connected?'Connected to your test partner.':'Establishing video and audio…',connected?'connected':'connecting')+
  chat.map(m=>'<div class="bubble '+(m.me?'me':'')+'">'+esc(m.text)+'</div>').join('');
  const chatPanel='<section class="studio-chat room-chat-active" aria-label="Private live text chat"><div class="studio-chat-head"><strong>Chat</strong>'+roomSessionNote()+'</div><div class="chat studio-date-messages" id="chat" aria-live="polite">'+messages+'</div><form class="chat-form studio-chat-form" id="chat-form"><input class="chat-input" name="message" aria-label="Message" placeholder="Write a message..." maxlength="300" required autocomplete="off"><button type="button" data-action="chat-submit" aria-label="Send message">'+ic('send')+'</button></form><div class="studio-chat-disclaimer">Private test · No server-side chat archive</div></section>';
