@@ -76,10 +76,10 @@ function transportAllowed(req){
     return allowedSocketRequest(req)&&!duplicateSensitiveHeaders(req)&&
         !['cross-site','same-site'].includes(req.headers['sec-fetch-site']);
 }
-function attachEngineSecurity(io,limits){
+function attachEngineSecurity(io,limits,authenticateAccess){
     // Runs on every Engine.IO polling request and upgrade, not only initial handshake.
-    io.engine.use((req,res,next)=>{
-        if(transportAllowed(req))return next();
+    io.engine.use(async(req,res,next)=>{
+        if((!authenticateAccess||await authenticateAccess(req))&&transportAllowed(req))return next();
         limits.record('socket','origin-rejected');
         return next(new Error('TRANSPORT_REJECTED'));
     });

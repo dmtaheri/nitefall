@@ -64,8 +64,8 @@ function parseProvider(data,provider='IP.SB'){
  // coordinates stored. A provider's precise-looking lat/lon is not GPS.
  return {status:'ready',city:chosen[0],anchor:rounded(chosen[1],chosen[2]),source:'ip',provider};
 }
-// Only the authenticated named beta routed through the existing loopback
-// connector is eligible. Access JWT verification remains at cloudflared.
+// Only an admitted named beta request can use the connector's location hints.
+// betaExpiry also requires verified Access on the isolated beta profile.
 // Managed location headers are approximate matchmaking hints, not identity,
 // access control or proof of residency. Never forward the visitor IP.
 function cloudflareEstimate(req,beta,now){

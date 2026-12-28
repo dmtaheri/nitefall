@@ -43,8 +43,9 @@ const { publicRequest,transportAllowed,attachEngineSecurity,attachPacketSecurity
 const { createConnectionStats } = require('./connection-stats');
 const { createRateLimits } = require('./rate-limits');
 const { createLocationService, cities } = require('./location-validation');
-const {betaConfig,createBetaGate,createBetaTurn}=require('./cloudflare-beta');
-const beta=betaConfig();
+const {createBetaAccess,createBetaGate,createBetaTurn}=require('./cloudflare-beta');
+const beta=config.beta;
+const authenticateAccess=createBetaAccess(beta);
 
 const PORT = config.publicPort;
 
@@ -71,7 +72,7 @@ server.maxHeadersCount=80;
 server.keepAliveTimeout=5000;
 const limits=createRateLimits();
 const connections=createConnectionStats();
-const allowBetaTest=config.name==='production'&&Boolean(beta)&&beta.host.startsWith('beta.');
+const allowBetaTest=Boolean(beta)&&beta.host.startsWith('beta.');
 const schedule=createFridaySchedule({allowBetaTest,onBetaEvent:(event,details)=>eventLog.record(event,null,details)});
 const attachBetaTurn=createBetaTurn(beta,schedule);
 const locations=createLocationService({limits,beta,allowDevelopment:config.name==='development'});
@@ -86,7 +87,7 @@ const io = new Server(server, {
         return callback(null,true);
     }
 });
-attachEngineSecurity(io,limits);
+attachEngineSecurity(io,limits,authenticateAccess);
 const systemHealth=createSystemHealth({pool,stats:()=>registerMatchmaking.getStats(io),bansReady:()=>bans.isReady(),logger:eventLog});
 server.on('error',err=>{
     logEvent('public-listener-error',err);
@@ -103,7 +104,7 @@ io.engine.on('connection',conn=>{
 });
 
 // Apply header/origin/method/body restrictions before any public route.
-app.use(createBetaGate(beta));
+app.use(createBetaGate(beta,{authenticateAccess}));
 app.use((req,res,next)=>publicRequest(req,res,next,limits));
 app.use(createLiveness(watchdogToken));
 // Bound Express traffic independently of Engine.IO polling/WebSocket traffic.

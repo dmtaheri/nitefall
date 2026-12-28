@@ -14,7 +14,7 @@ const isolated = [
     'admin', 'analytics', 'auto-start', 'ban-ui', 'bans', 'behavior-load',
     'blocking', 'connections', 'database-cleanup', 'default-ip',
     'dependency-audit', 'environment', 'features', 'friday-card', 'friday-schedule-ui',
-    'friday-schedule', 'gps-location', 'lifecycle', 'load-testing',
+    'friday-schedule', 'gps-location', 'hosted-beta', 'lifecycle', 'load-testing',
     'location-validation-ui', 'location-validation', 'production-release', 'rate-limit-ui',
     'rate-limits', 'rematch-ui', 'rematch', 'report-ui', 'reporting',
     'security-hardening', 'sessions', 'stun-ui', 'system-health',

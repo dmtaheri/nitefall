@@ -1,6 +1,6 @@
 'use strict';
 // A bounded, offline scanner. Never return matched bytes, snippets or filenames to CI/admin.
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const SHA=/^[0-9a-f]{40}$/,MAX_FILE=8*1024*1024,MAX_BYTES=256*1024*1024,MAX_TREES=200,MAX_OBJECTS=25000;
 const STEP='Scan for committed secrets',TEST_STEP='Verify secret scanning safety';
@@ -105,7 +105,7 @@ function verifyChecks(details){
  const job=details.jobs?.find(j=>j.name==='Regression checks'&&j.conclusion==='success');
  if(![STEP,TEST_STEP].every(name=>job?.steps?.some(s=>s.name===name&&s.conclusion==='success')))throw Error('Required secret scanning CI checks did not pass');
 }
-function privateRoot(environment){return path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share'),environment==='production'?'Nitefall-Production':'Nitefall','SecretScan')}
+function privateRoot(environment){return require('./runtime-config').runtimeDirectoryFor(environment,'SecretScan')}
 function ensureDir(dir){fs.mkdirSync(dir,{recursive:true});for(const p of [path.dirname(dir),dir]){const s=fs.lstatSync(p);if(!s.isDirectory()||s.isSymbolicLink())fail('invalid-report')}}
 function saveReport(report,{environment='development',dir=privateRoot(environment),runId=null}={}){
  ensureDir(dir);const clean=sanitize({...report,runId});if(!clean)fail('invalid-report');

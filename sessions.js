@@ -25,9 +25,11 @@ function requestContext(req) {
     const beta=betaConfig();
     if(beta&&host===beta.host){
         const expiry=betaExpiry(req,beta);
-        return expiry?{origin:'https://'+beta.host,secure:true,cookie:'__Host-nitefall_prod_session',betaExpiresAt:expiry}:null;
+        const cookie=profile.name==='beta'?profile.cookie:'__Host-nitefall_prod_session';
+        return expiry?{origin:'https://'+beta.host,secure:true,cookie,betaExpiresAt:expiry}:null;
     }
-    // Production stays private except the explicitly invited beta hostname.
+    if(profile.name==='beta')return null;
+    // The production listener keeps its existing private and legacy beta routes through cutover.
     if(req.socket?.remoteAddress!=='127.0.0.1'||['forwarded','x-forwarded-for','x-forwarded-host','x-forwarded-proto','x-forwarded-port','x-real-ip','via','cf-connecting-ip'].some(h=>req.headers[h]!==undefined))return null;
     if(!['localhost:'+profile.publicPort,'127.0.0.1:'+profile.publicPort].includes(host))return null;
     return {origin:'http://'+host,secure:false,cookie:profile.cookie};
@@ -49,11 +51,13 @@ function tokenFromCookie(header, name) {
     return tokens[0];
 }
 
-function hashToken(token) {
-    return createHash('sha256').update(token, 'utf8').digest();
+function hashToken(token,environment) {
+    const hash=createHash('sha256');
+    if(environment==='beta')hash.update('nitefall:beta:session\0','utf8');
+    return hash.update(token, 'utf8').digest();
 }
 
-function createSessionStore(pool) {
+function createSessionStore(pool,environment) {
     return {
         async resume(token) {
             if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
@@ -61,7 +65,7 @@ function createSessionStore(pool) {
                 'UPDATE nitefall.sessions SET last_seen_at = now() ' +
                 'WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() ' +
                 'RETURNING id, expires_at',
-                [hashToken(token)]
+                [hashToken(token,environment)]
             );
             return result.rows[0] || null;
         },
@@ -71,7 +75,7 @@ function createSessionStore(pool) {
             const result = await pool.query(
                 'INSERT INTO nitefall.sessions (id, token_hash, expires_at) ' +
                 "VALUES ($1, $2, now() + interval '7 days') RETURNING id, expires_at",
-                [id, hashToken(token)]
+                [id, hashToken(token,environment)]
             );
             return { ...result.rows[0], token };
         }
@@ -79,7 +83,7 @@ function createSessionStore(pool) {
 }
 
 function installSessions(app, io, pool, bans, limits) {
-    const store = createSessionStore(pool);
+    const store = createSessionStore(pool,profileFor().name);
     // Modest global issuance limit for the closed test; not a public abuse control.
     let issuanceWindow = 0, issued = 0;
 

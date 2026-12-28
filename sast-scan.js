@@ -1,6 +1,6 @@
 'use strict';
 // Read-only Git snapshot scanner and bounded local dashboard receipt.
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),{spawnSync}=require('node:child_process');
 const {RULES,analyzeSource,loadParser}=require('./sast-rules');
 const SHA=/^[a-f0-9]{40}$/,STEPS=['Install pinned SAST parser','Scan application code for security risks','Verify SAST safety'];
 const MAX_FILE=2*1024*1024,MAX_TOTAL=64*1024*1024,MAX_FILES=2000;
@@ -58,7 +58,7 @@ function verifyChecks(details){
  const job=details.jobs?.find(j=>j.name==='Regression checks'&&j.conclusion==='success');
  if(!STEPS.every(name=>job?.steps?.some(s=>s.name===name&&s.conclusion==='success')))throw Error('Required SAST CI checks did not pass');
 }
-function privateRoot(env){return path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share'),env==='production'?'Nitefall-Production':'Nitefall','Sast')}
+function privateRoot(env){return require('./runtime-config').runtimeDirectoryFor(env,'Sast')}
 function sanitize(r){
  if(r?.version!==1||r.ruleSet!=='nitefall-ast-v1'||r.parser!=='acorn-8.15.0'||!SHA.test(r.sha)||!['head','candidate','ci'].includes(r.scope)||!['clear','review','blocked','failed'].includes(r.status)||!Number.isFinite(Date.parse(r.completedAt)))return null;
  const valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000000;

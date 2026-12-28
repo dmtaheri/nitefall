@@ -93,3 +93,27 @@ extract arbitrary development patches into production. Separate deployments,
 production DB backup/restore and an independent production watchdog, public
 HTTPS hosting, media connectivity and safety controls remain future work.
 Do not expose the production preparation environment to the general public.
+
+HOSTED BETA PROFILE (APPLICATION PHASE)
+
+The optional third runtime is NITEFALL_ENV=beta with NODE_ENV=production.
+Its application listener is 127.0.0.1:3200 and its private admin listener is
+127.0.0.1:3201. Startup requires the nitefall database on 127.0.0.1:55433,
+the expected cluster-local application and moderator roles, and a database
+environment_identity marker of beta. It uses the Nitefall-Beta runtime directory.
+Phase 1 does not create this database, change any existing cluster, or install
+any services.
+
+Use the existing beta hostname, invite, and TURN configuration contract.
+For this profile the hostname must be a named beta hostname. Set
+NITEFALL_BETA_ACCESS_TEAM to the Access team label and
+NITEFALL_BETA_ACCESS_AUDIENCE to the exact application audience tag. Keep
+Protect with Access enabled on the connector. The application also checks the
+signed assertion and expiry for HTTP, polling and WebSocket upgrades. Without
+verified Access, the beta listener does not admit traffic even from loopback.
+The beta app uses a new HTTPS invitation cookie and anonymous session cookie.
+The local beta admin requires independent credentials and an admin cookie.
+
+The existing hosted beta route on production keeps its current configuration
+and behavior during this phase. Beta provisioning, service identities, release
+and watchdog operations, and the Cloudflare cutover require separate approval.

@@ -44,7 +44,7 @@ function readBody(req){
     });
 }
 function createAdminServer({password,store,port=PORT,now=Date.now,cookieName='nitefall_admin'}){
-    if(!['nitefall_admin','nitefall_prod_admin'].includes(cookieName))throw Error('Invalid admin cookie');
+    if(!['nitefall_admin','nitefall_prod_admin','nitefall_beta_admin'].includes(cookieName))throw Error('Invalid admin cookie');
     const COOKIE=cookieName;
     if(typeof password!=='string'||password.length<16||password.length>128)throw Error('ADMIN_PASSWORD_REQUIRED');
     const passwordHash=digest(password);let auth=null,failures=0,lockUntil=0,windowStart=0;

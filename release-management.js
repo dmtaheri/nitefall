@@ -43,8 +43,8 @@ function runningCheckout(prod,checkout){
  return path.basename(folder);
 }
 function readReleaseManagement({environment=profileFor().name,productionRoot,checkout=__dirname}={}){
- const result={environment:environment==='production'?'production':'development',timestamp:new Date().toISOString(),status:'not-applicable',active:null,previous:null,pending:null,runningSha:null,controller:'not-recorded',history:[]};
- // Development never resolves or opens production paths.
+ const result={environment:['production','beta'].includes(environment)?environment:'development',timestamp:new Date().toISOString(),status:'not-applicable',active:null,previous:null,pending:null,runningSha:null,controller:'not-recorded',history:[]};
+ // Only production resolves or opens production paths.
  if(environment!=='production')return result;
  const prod=productionRoot||runtimeDirectory();
  const dir=path.join(prod,'Deployment');
