@@ -183,7 +183,8 @@ function Install-WatchdogUpgradeSnapshot($Snapshot, [string]$Runner, [string[]]$
                 [IO.File]::Move($temp, $destination)
             }
         } finally {
-            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -ErrorAction Stop }
+            # Dot-prefixed staging files are hidden on Unix.
+            [IO.File]::Delete($temp)
         }
     }
     foreach ($name in $Files) {

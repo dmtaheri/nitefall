@@ -31,7 +31,18 @@ try {
     Install-WatchdogUpgradeSnapshot $candidate $runner $files
     Assert ((Get-Content -LiteralPath (Join-Path $runner 'one.cjs') -Raw) -ceq 'new-one.cjs') 'Recovery did not use the saved candidate.'
     [IO.File]::WriteAllText((Join-Path $candidate.Directory 'one.cjs'), 'changed after validation')
-    Assert-Refused { Install-WatchdogUpgradeSnapshot $candidate $runner $files } 'changed before installation'
+    & {
+        function Get-FileHash([string]$LiteralPath, $ErrorAction) {
+            # Unix already marks the dot-prefixed temporary file hidden.
+            if ($env:OS -eq 'Windows_NT' -and [IO.Path]::GetFileName($LiteralPath).StartsWith('.upgrade-')) {
+                $attributes = [IO.File]::GetAttributes($LiteralPath)
+                [IO.File]::SetAttributes($LiteralPath, ($attributes -bor [IO.FileAttributes]::Hidden))
+            }
+            Microsoft.PowerShell.Utility\Get-FileHash -LiteralPath $LiteralPath -ErrorAction $ErrorAction
+        }
+        Assert-Refused { Install-WatchdogUpgradeSnapshot $candidate $runner $files } 'changed before installation'
+    }
+    Assert (@(Get-ChildItem -LiteralPath $runner -Force -File -Filter '.upgrade-*.tmp').Count -eq 0) 'Rejected installation left a temporary file.'
     Assert ((Get-Content -LiteralPath (Join-Path $runner 'one.cjs') -Raw) -ceq 'new-one.cjs') 'A changed snapshot replaced the verified file.'
     [IO.File]::WriteAllText((Join-Path $candidate.Directory 'one.cjs'), 'new-one.cjs')
     [IO.File]::WriteAllText((Join-Path $candidate.Directory 'two.cjs'), 'corrupt')
