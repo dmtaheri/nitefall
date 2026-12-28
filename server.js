@@ -9,6 +9,7 @@ try{config=readRuntimeConfig()}catch{
 const {configureEventLog,logEvent,safeCode}=require('./event-log');
 const {createSystemHealth}=require('./system-health');
 const {createLiveness}=require('./watchdog-liveness');
+const {databaseReady,publicHealth,installProductionReadiness}=require('./production-readiness');
 const watchdogToken=process.env.NITEFALL_WATCHDOG_TOKEN;
 let watchdogShutdown=()=>process.exit(0);
 if(watchdogToken&&process.connected){
@@ -16,7 +17,8 @@ if(watchdogToken&&process.connected){
     process.on('message',msg=>{if(msg?.type==='nitefall-watchdog-stop')watchdogShutdown()});
 }
 // Private IPC from the production release controller, never an HTTP endpoint.
-if(config.name==='production'&&process.env.NITEFALL_PRODUCTION_CONTROLLER==='1'&&process.connected){
+const managedProduction=config.name==='production'&&process.env.NITEFALL_PRODUCTION_CONTROLLER==='1'&&process.connected;
+if(managedProduction){
     process.on('disconnect',()=>watchdogShutdown());
     process.on('message',msg=>{if(msg?.type==='production-controller-stop')watchdogShutdown()});
 }
@@ -119,25 +121,8 @@ app.use(express.static(path.join(__dirname, 'public'),{dotfiles:'deny',redirect:
 
 app.get('/api/location/cities', (req,res)=>res.json({cities}));
 
-app.get('/api/health', async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    const budget=limits.take('health');
-    if(!budget.allowed){
-        res.set('Retry-After',String(Math.ceil(budget.retryAfterMs/1000)));
-        return res.status(429).json({error:'try-again-later'});
-    }
-    let online = true;
-    try { await pool.query('SELECT 1'); online = bans.isReady(); }
-    catch { online = false; }
-    res.status(online ? 200 : 503).json({
-        service: 'Nitefall',
-        environment: config.name,
-        status: online ? 'online' : 'degraded',
-        database: online ? 'online' : 'unavailable',
-        connectedClients: io.of('/').sockets.size,
-        timestamp: new Date().toISOString()
-    });
-});
+const checkDatabase=()=>databaseReady(pool,bans);
+app.get('/api/health',publicHealth(limits,checkDatabase,config.name,()=>io.of('/').sockets.size));
 
 app.use((req,res)=>res.status(404).json({error:'not-found'}));
 app.use(genericHttpError);
@@ -278,6 +263,7 @@ async function start() {
         } finally {logEvent('server-stopped');process.exit(0)}
     }
     watchdogShutdown=shutdown;
+    if(managedProduction)installProductionReadiness(process,()=>server.listening&&!stopping,checkDatabase);
     process.once('SIGINT',shutdown);
     process.once('SIGTERM',shutdown);
     server.listen(PORT, '127.0.0.1', () => {
@@ -300,10 +286,13 @@ async function start() {
     });
 }
 start().catch(async err => {
+    // Startup failure owns shutdown until both pools have finished closing.
+    if(managedProduction)watchdogShutdown=()=>{};
     logEvent('startup-failed',err);
     console.error('Database startup check failed:',safeCode(err));
     if(err?.code==='configuration-error')console.error('Database environment marker is missing or does not match this profile.');
     await pool.end().catch(() => {});
     await metricsPool.end().catch(()=>{});
     process.exitCode = 1;
+    if(managedProduction&&process.connected)process.disconnect();
 });

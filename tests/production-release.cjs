@@ -1,8 +1,10 @@
 'use strict';
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {spawn}=require('node:child_process');
-const {release,emptyState,readState,writeState,approvedRun,verifyRunDetail,schemaChanged,readiness,transition,delay}=require('../scripts/production-release-core.cjs');
+const http=require('node:http');
+const {fork,spawn}=require('node:child_process');
+const {once}=require('node:events');
+const {release,emptyState,readState,writeState,approvedRun,verifyRunDetail,schemaChanged,probePrivateReadiness,readiness,transition,delay}=require('../scripts/production-release-core.cjs');
 const a=release('a'.repeat(40),'baseline'),b=release('b'.repeat(40),'release'),c=release('c'.repeat(40),'release');
 const steps=['Run isolated regression and transport checks','Verify backup retention rules','Run real-browser end-to-end checks','Run real PostgreSQL integration checks'];
 const good={databaseId:1,headSha:b.sha,headBranch:'main',event:'push',status:'completed',conclusion:'success',createdAt:'2026-01-01'};
@@ -37,6 +39,118 @@ async function realChildTest(){
   assert.equal((await fetch('http://127.0.0.1:'+result.child.port)).status,200);
   assert.ok(children[0].exitCode!==null||children[0].signalCode!==null);
  }finally{for(const child of children)await stop(child);fs.rmSync(dir,{recursive:true,force:true});}
+}
+function readinessFixture(){
+ const express=require('express');
+ const {createRateLimits}=require('../rate-limits');
+ const {publicRequest}=require('../security');
+ const {databaseReady,publicHealth,installProductionReadiness}=require('../production-readiness');
+ const app=express(),limits=createRateLimits();
+ let state='healthy',resumeQuery;
+ const pool={async query(sql){
+  assert.equal(sql,'SELECT 1');
+  if(state==='database-down')throw Error('fixture database unavailable');
+  if(state==='database-hung')await new Promise(resolve=>{resumeQuery=resolve;});
+ }};
+ const checkDatabase=()=>databaseReady(pool,{isReady:()=>state!=='restrictions-down'});
+ app.use((req,res,next)=>publicRequest(req,res,next,limits));
+ app.get('/api/health',publicHealth(limits,checkDatabase,'production',()=>0));
+ const server=app.listen(0,'127.0.0.1',()=>process.send({port:server.address().port}));
+ installProductionReadiness(process,()=>server.listening,checkDatabase);
+ process.on('message',msg=>{
+  if(msg?.type!=='fixture-state')return;
+  state=msg.state;
+  if(state==='listener-down')server.close();
+  if(state==='healthy')resumeQuery?.();
+  process.send({fixture:state});
+ });
+}
+async function privateReadinessTest(){
+ const {rules}=require('../rate-limits');
+ const child=fork(__filename,['--readiness-fixture'],{env:{NODE_ENV:'test'},execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+ const exited=once(child,'exit');
+ const ready=signal=>probePrivateReadiness(child,signal||AbortSignal.timeout(2500));
+ async function setState(state){
+  const reply=once(child,'message',{signal:AbortSignal.timeout(3000)});
+  child.send({type:'fixture-state',state});
+  assert.deepEqual((await reply)[0],{fixture:state});
+ }
+ try{
+  const [{port}]=await once(child,'message',{signal:AbortSignal.timeout(3000)});
+  const request=(pathname,headers={})=>new Promise((resolve,reject)=>{
+   http.get({hostname:'127.0.0.1',port,path:pathname,headers:{Host:'127.0.0.1:3000',...headers},signal:AbortSignal.timeout(3000)},res=>{
+    res.once('error',reject);
+    res.once('end',()=>resolve(res));
+    res.resume();
+   }).once('error',reject);
+  });
+  assert.equal(await ready(),true);
+  for(let i=0;i<=rules.health.global;i++){
+   const res=await request('/api/health');
+   assert.equal(res.statusCode,i<rules.health.global?200:429);
+   if(res.statusCode===429)assert.ok(Number(res.headers['retry-after'])>0);
+  }
+  // The controller's consecutive readiness samples still pass during exhaustion.
+  await readiness({probe:()=>ready(),alive:()=>child.connected,timeout:3000,interval:5,required:3});
+  for(const headers of [{},{'X-Forwarded-For':'127.0.0.1','X-Forwarded-Proto':'https','CF-Connecting-IP':'127.0.0.1'}]){
+   const res=await request('/api/production-readiness',headers);
+   assert.equal(res.statusCode,404);
+  }
+  await setState('database-down');
+  assert.equal(await ready(),false);
+  await setState('restrictions-down');
+  assert.equal(await ready(),false);
+  await setState('database-hung');
+  assert.equal(await ready(AbortSignal.timeout(100)),false);
+  assert.equal(child.listenerCount('message'),0);
+  await setState('healthy');
+  assert.equal(await ready(),true);
+  await setState('listener-down');
+  assert.equal(await ready(),false);
+ }finally{
+  child.kill();
+  await exited;
+ }
+ assert.equal(await ready(),false);
+}
+function startupFailureFixture(){
+ // Exercise the real entry point without opening network listeners, logs, or database connections.
+ require('../runtime-config').readRuntimeConfig=()=>({name:'production',publicPort:0,db:{}});
+ require('../event-log').configureEventLog=()=>({record(){}});
+ http.Server.prototype.listen=()=>assert.fail('Startup failure fixture must never listen');
+ let nextPool=0;
+ require('pg').Pool=class {
+  id=++nextPool;
+  on(){}
+  async query(){throw Error('Fixture database unavailable');}
+  async end(){
+   await delay(15);
+   await new Promise((resolve,reject)=>process.send({closedPool:this.id},err=>err?reject(err):resolve()));
+  }
+ };
+ require('../server');
+}
+async function startupFailureTest(){
+ const child=fork(__filename,['--startup-failure-fixture'],{
+  env:{NODE_ENV:'production',NITEFALL_ENV:'production',NITEFALL_PRODUCTION_CONTROLLER:'1'},
+  execArgv:[],stdio:['ignore','ignore','ignore','ipc']
+ });
+ const exited=once(child,'exit');
+ const events=[];
+ child.on('message',msg=>events.push(msg.closedPool));
+ child.once('disconnect',()=>events.push('disconnected'));
+ try{
+  const timeout=AbortSignal.timeout(3000);
+  const result=await once(child,'close',{signal:timeout}).catch(err=>{
+   if(timeout.aborted)throw Error('Startup failure child did not close. Cleanup events: '+events.join(', '),{cause:err});
+   throw err;
+  });
+  assert.deepEqual(result,[1,null]);
+  assert.deepEqual(events,[1,2,'disconnected']);
+ }finally{
+  if(child.exitCode===null&&child.signalCode===null)child.kill();
+  await exited;
+ }
 }
 async function main(){
  assert.equal(approvedRun([good],b.sha),1);verifyRunDetail(detail,b.sha);
@@ -77,6 +191,12 @@ async function main(){
  let probes=0;await readiness({probe:async()=>++probes!==2,alive:()=>true,timeout:200,interval:2,required:3});assert.equal(probes,5);
  await assert.rejects(readiness({probe:async()=>true,alive:()=>false,timeout:50}),/exited/);
  await realChildTest();
+ await privateReadinessTest();
+ await startupFailureTest();
  console.log('PASS: exact successful CI and required steps, schema guard, atomic release journal, deploy/rollback, failed rollback, cancellation, failed stop, and real HTTP child recovery.');
+ console.log('PASS: private IPC readiness survives public HTTP 429s, rejects database, restriction store and listener failures, times out, recovers, and exposes no HTTP route.');
+ console.log('PASS: failed server startup closes both pools, releases IPC, and exits with code 1.');
 }
-main().catch(e=>{console.error(e);process.exitCode=1});
+if(process.argv[2]==='--readiness-fixture')readinessFixture();
+else if(process.argv[2]==='--startup-failure-fixture')startupFailureFixture();
+else main().catch(e=>{console.error(e);process.exitCode=1});

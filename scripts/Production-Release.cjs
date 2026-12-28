@@ -6,7 +6,7 @@ const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),os
 const {spawn,spawnSync}=require('node:child_process');
 const {windowsBoot,acquireGate}=require('./production-lock-recovery.cjs');
 let releaseRecoveryGate=null;
-const {SHA,release,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,readiness,transition,delay}=require('./production-release-core.cjs');
+const {SHA,release,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,probePrivateReadiness,readiness,transition,delay}=require('./production-release-core.cjs');
 const repo='dmtaheri/nitefall';
 const supervised=process.connected===true&&process.env.NITEFALL_PRODUCTION_SUPERVISED==='1';
 const dev=supervised?path.resolve(process.env.NITEFALL_PRODUCTION_REPO||''):path.resolve(__dirname,'..');
@@ -135,10 +135,14 @@ async function launch(rec) {
   if(quitting)throw Error('cancelled');
   verifyCheckout(dirFor(rec),rec.sha);await portsFree([3100,3101]);
   const dir=dirFor(rec);
+  // Older verified checkouts must remain startable during rollback.
+  const privateReadiness=fs.existsSync(path.join(dir,'production-readiness.js'));
   console.log('Starting '+rec.sha.slice(0,12));
   const child=spawn(process.execPath,['--env-file='+secrets,path.join(dir,'server.js')],{
-    cwd:dir,env:{...childEnv,NITEFALL_ENV:'production',NODE_ENV:'production',...(supervised?{NITEFALL_PRODUCTION_CONTROLLER:'1'}:{})},stdio:supervised?['ignore','ignore','ignore','ipc']:'inherit',windowsHide:true
+    cwd:dir,env:{...childEnv,NITEFALL_ENV:'production',NODE_ENV:'production',...(supervised||privateReadiness?{NITEFALL_PRODUCTION_CONTROLLER:'1'}:{})},
+    stdio:supervised?['ignore','ignore','ignore','ipc']:privateReadiness?['inherit','inherit','inherit','ipc']:'inherit',windowsHide:true
   });
+  child.privateReadiness=privateReadiness;
   liveChild=child;
   child.failed=false;child.on('error',()=>{child.failed=true;});
   // Wait for spawn acknowledgement, not a guessed external PID.
@@ -148,10 +152,14 @@ async function launch(rec) {
 function alive(c){return !c.failed&&c.exitCode===null&&c.signalCode===null;}
 async function probe(child){
   const options={redirect:'error',signal:AbortSignal.timeout(3500)};
-  const r=await fetch('http://127.0.0.1:3100/api/health',options);
-  if(!r.ok)return false;
-  const h=await r.json();
-  if(h.service!=='Nitefall'||h.environment!=='production'||h.status!=='online'||h.database!=='online')return false;
+  if(child.privateReadiness){
+    if(!await probePrivateReadiness(child,options.signal))return false;
+  }else{
+    const r=await fetch('http://127.0.0.1:3100/api/health',options);
+    if(!r.ok)return false;
+    const h=await r.json();
+    if(h.service!=='Nitefall'||h.environment!=='production'||h.status!=='online'||h.database!=='online')return false;
+  }
   const a=await fetch('http://127.0.0.1:3101/',options);
   if(!a.ok||!(a.headers.get('content-type')||'').includes('text/html'))return false;
   await a.body?.cancel();
@@ -164,7 +172,7 @@ const ready=c=>readiness({probe:()=>probe(c),alive:()=>alive(c),cancelled:()=>qu
 async function stop(child) {
   if(alive(child)) {
     // Ctrl+C reaches the child in this console normally; allow its shutdown.
-    if(supervised&&child.connected){
+    if(child.connected){
       try{child.send({type:'production-controller-stop'},()=>{})}catch{}
       for(let i=0;i<16&&alive(child);i++)await delay(1000);
     }else if(quitting)for(let i=0;i<16&&alive(child);i++)await delay(1000);

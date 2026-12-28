@@ -43,6 +43,33 @@ function schemaChanged(names) {
   return names.some(name=>/\.sql$/i.test(name)||/(^|\/)(migrations?|schema|schemas)(\/|\.|$)/i.test(name));
 }
 const delay = ms => new Promise(r=>setTimeout(r,ms));
+let probeId=0;
+function probePrivateReadiness(child,signal){
+  if(!child.connected||signal.aborted)return Promise.resolve(false);
+  const id=++probeId;
+  return new Promise(resolve=>{
+    const unavailable=()=>finish(false);
+    const receive=msg=>{
+      if(msg?.type==='production-readiness-result'&&msg.id===id)finish(msg.ready===true);
+    };
+    function finish(ready){
+      child.off('message',receive);
+      child.off('disconnect',unavailable);
+      child.off('exit',unavailable);
+      signal.removeEventListener('abort',unavailable);
+      resolve(ready);
+    }
+    child.on('message',receive);
+    child.once('disconnect',unavailable);
+    child.once('exit',unavailable);
+    signal.addEventListener('abort',unavailable,{once:true});
+    try {
+      child.send({type:'production-readiness',id},err=>{if(err)unavailable();});
+    } catch {
+      unavailable();
+    }
+  });
+}
 async function readiness({probe,alive,cancelled=()=>false,timeout=60000,interval=1000,required=3}) {
   const end=Date.now()+timeout;
   let consecutive=0;
@@ -92,4 +119,4 @@ async function transition({state,target,persist,launch,ready,stop,cancelled=()=>
     }
   }
 }
-module.exports={SHA,release,emptyState,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,readiness,transition,delay};
+module.exports={SHA,release,emptyState,readState,writeState,note,approvedRun,verifyRunDetail,schemaChanged,probePrivateReadiness,readiness,transition,delay};
