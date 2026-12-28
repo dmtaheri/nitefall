@@ -8,11 +8,47 @@ function Assert-Refused([scriptblock]$Operation, [string]$Expected) {
     }
     throw "Expected refusal: $Expected"
 }
+function Get-FixtureNodeCommand([string]$Name) {
+    $command = Get-Command -Name $Name -CommandType Application -All -ErrorAction Stop | Select-Object -First 1
+    if (-not $command -or -not [IO.Path]::IsPathRooted($command.Path)) {
+        throw 'The upgrade fixture requires an absolute Node application path.'
+    }
+    return $command.Path
+}
 
 $tmp = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('nitefall-upgrade-test-' + [guid]::NewGuid().ToString('N')))).FullName
 $windows = $env:WINDIR
 $localAppData = $env:LOCALAPPDATA
+$isWindowsHost = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
+$nodeName = if ($isWindowsHost) { 'node.exe' } else { 'node' }
 try {
+    $fixtureNode = & (Get-FixtureNodeCommand $nodeName) -p "require('node:fs').realpathSync(process.execPath)"
+    if ($LASTEXITCODE -ne 0 -or $fixtureNode -isnot [string] -or -not [IO.Path]::IsPathRooted($fixtureNode)) {
+        throw 'Could not identify the Node executable running the upgrade fixture.'
+    }
+    $null = Get-WatchdogUpgradeFile $fixtureNode
+    $priorPath = $env:PATH
+    try {
+        $first = (New-Item -ItemType Directory -Path (Join-Path $tmp 'first node')).FullName
+        $second = (New-Item -ItemType Directory -Path (Join-Path $tmp 'second node')).FullName
+        $firstNode = Join-Path $first $nodeName
+        $secondNode = Join-Path $second $nodeName
+        foreach ($path in @($firstNode,$secondNode)) {
+            # These are discovery fixtures. Neither placeholder is executed.
+            [IO.File]::WriteAllText($path, '')
+            if (-not $isWindowsHost) {
+                & chmod u+x -- $path
+                if ($LASTEXITCODE -ne 0) { throw 'Could not make the Node discovery fixture executable.' }
+            }
+        }
+        $env:PATH = @($first,$second,$priorPath) -join [IO.Path]::PathSeparator
+        $discovered = @(Get-Command -Name $nodeName -CommandType Application -All -ErrorAction Stop)
+        Assert (($firstNode -cin $discovered.Path) -and ($secondNode -cin $discovered.Path)) 'Expected both fixture Node applications on PATH.'
+        Assert ((Get-FixtureNodeCommand $nodeName) -ceq $firstNode) 'Expected one Node path from the first PATH entry.'
+        $env:PATH = @($second,$first,$priorPath) -join [IO.Path]::PathSeparator
+        Assert ((Get-FixtureNodeCommand $nodeName) -ceq $secondNode) 'Node resolution did not follow the reordered PATH.'
+    } finally { $env:PATH = $priorPath }
+
     $runner = (New-Item -ItemType Directory -Path (Join-Path $tmp 'Runner')).FullName
     $source = (New-Item -ItemType Directory -Path (Join-Path $tmp 'Source')).FullName
     $files = @('one.cjs','two.cjs')
@@ -21,7 +57,15 @@ try {
         [IO.File]::WriteAllText((Join-Path $source $name), "new-$name")
     }
     $mutex = Enter-WatchdogUpgrade $tmp
-    try { Assert-Refused { $handle = Enter-WatchdogUpgrade $tmp; $handle.Dispose() } 'being used' }
+    try {
+        $refused = $false
+        try { $handle = Enter-WatchdogUpgrade $tmp; $handle.Dispose() }
+        catch {
+            if ($_.Exception.GetBaseException() -isnot [IO.IOException]) { throw }
+            $refused = $true
+        }
+        Assert $refused 'A second updater acquired the held upgrade lock.'
+    }
     finally { $mutex.Dispose() }
     $backup = New-WatchdogUpgrade $tmp $runner $source $files
     Assert ((Get-Content -LiteralPath (Join-Path $runner 'one.cjs') -Raw) -ceq 'old-one.cjs') 'Staging changed the installed runner.'
@@ -34,7 +78,7 @@ try {
     & {
         function Get-FileHash([string]$LiteralPath, $ErrorAction) {
             # Unix already marks the dot-prefixed temporary file hidden.
-            if ($env:OS -eq 'Windows_NT' -and [IO.Path]::GetFileName($LiteralPath).StartsWith('.upgrade-')) {
+            if ($isWindowsHost -and [IO.Path]::GetFileName($LiteralPath).StartsWith('.upgrade-')) {
                 $attributes = [IO.File]::GetAttributes($LiteralPath)
                 [IO.File]::SetAttributes($LiteralPath, ($attributes -bor [IO.FileAttributes]::Hidden))
             }
@@ -89,6 +133,9 @@ try {
     $script:fixtureOwner = 'other-user'
     Assert-Refused { Stop-DetachedWatchdog $lock $identity {} } 'does not match'
     $script:fixtureOwner = 'fixture-sid'
+    $script:fixtureProcess.ExecutablePath = $secondNode
+    Assert-Refused { Stop-DetachedWatchdog $lock $identity {} } 'does not match'
+    $script:fixtureProcess.ExecutablePath = $identity.Node
     $script:fixtureProcess.CreationDate = $time.AddSeconds(1)
     Assert-Refused { Stop-DetachedWatchdog $lock $identity {} } 'does not match'
     $script:fixtureProcess.CreationDate = $created
@@ -138,7 +185,7 @@ function Get-WatchdogTaskIdentity($Task, [string]$Runner) { return $fixtureSched
         [IO.File]::WriteAllText((Join-Path $installed $name), '// old runner')
         [IO.File]::WriteAllText((Join-Path $upgradeSource $name), '// candidate runner releaseRecoveryGate')
     }
-    $fixtureScheduler = @{State='Running'; FailStart=$true; Identity=@{Node=(Get-Command node -CommandType Application).Source; Entry=(Join-Path $installed 'Production-Watchdog.cjs'); Sid='fixture-sid'}}
+    $fixtureScheduler = @{State='Running'; FailStart=$true; Identity=@{Node=$fixtureNode; Entry=(Join-Path $installed 'Production-Watchdog.cjs'); Sid='fixture-sid'}}
     $installedLock = Join-Path $controlRoot 'supervisor.lock'
     $heartbeat = Join-Path $controlRoot 'status.json'
     function Get-ScheduledTask($TaskName) { return @{State=$fixtureScheduler.State} }
@@ -179,7 +226,7 @@ function Get-WatchdogTaskIdentity($Task, [string]$Runner) { return $fixtureSched
     & $updater -Action Restore
     Assert ((Get-Content -LiteralPath (Join-Path $installed 'Production-Watchdog.cjs') -Raw) -ceq '// candidate runner releaseRecoveryGate') 'Restore did not reinstall the prior runner.'
     Assert ((Test-Path -LiteralPath $pause) -and -not (Test-Path -LiteralPath $controlJournal)) 'Restore did not finish paused.'
-    Write-Host 'PASS: supervisor identity and PID reuse, console-host handling, corrupted files and journals, fail-closed resume, and updater Recover/Restore after scheduler startup failure.'
+    Write-Host 'PASS: Node PATH precedence, supervisor identity and PID reuse, console-host handling, corrupted files and journals, fail-closed resume, and updater Recover/Restore after scheduler startup failure.'
 } finally {
     $env:WINDIR = $windows
     $env:LOCALAPPDATA = $localAppData
