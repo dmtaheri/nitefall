@@ -70,9 +70,10 @@ of future development edits; if its implementation changes, update the installed
 copy explicitly in a planned maintenance window, not while it is running.
 
 MONITORING
-The watchdog uses the release controller's existing public health endpoint
-(which actually checks PostgreSQL) plus the private admin HTTP response and
-listener process ownership checks. After readiness, it checks about every 10
+The watchdog uses the release controller's private IPC readiness for releases
+that support it and the existing public health endpoint for older releases.
+Both probe paths check PostgreSQL, the private admin HTTP response, and
+listener process ownership. After readiness, the watchdog checks about every 10
 seconds plus probe time. Three failed probes trigger controlled cleanup and
 restart; an exited application triggers restart after a short delay. Startup can
 take longer than one minute. A stale or hung controller is asked to stop, never

@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{EventEmitter}=require('node:events'),{fork}=require('node:child_process');
 const {createSupervisor,attempts}=require('../scripts/production-watchdog-core.cjs');
+const {startupFailure}=require('../scripts/Production-Watchdog.cjs');
 const patch=require('../scripts/Apply-ProductionWatchdog.cjs');
 const root=path.resolve(__dirname,'..');
 const temp=()=>fs.mkdtempSync(path.join(os.tmpdir(),'nitefall-watch-test-'));
@@ -58,6 +59,16 @@ async function main(){
   const s=fs.readFileSync(path.join(root,f),'utf8').replace(/\r\n/g,'\n');assert.equal(fn(s),s,'Apply integration first: '+f);
  }
  assert.throws(()=>patch.transformController('unrecognized source'));
+ const dir=temp(),savedError=console.error;
+ try{
+  const output=[];console.error=(...args)=>output.push(args.join(' '));
+  startupFailure(dir,'stale-lock-recovery',Object.assign(Error('fixture sensitive detail'),{recoveryCode:'production-processes'}));
+  const diagnostic=JSON.parse(fs.readFileSync(path.join(dir,'startup-error.json'),'utf8'));
+  assert.deepEqual(Object.keys(diagnostic),['time','stage','code']);
+  assert.equal(diagnostic.code,'production-processes');
+  startupFailure(dir,'load-runner',Object.assign(Error('fixture sensitive detail'),{code:'unknown-sensitive-code'}));
+  assert.deepEqual(output,['Production watchdog: stale-lock-recovery production-processes','Production watchdog: load-runner failed']);
+ }finally{console.error=savedError;fs.rmSync(dir,{recursive:true,force:true})}
  await unit();await realChild();
  console.log('PASS: patched controller, confirmed-release-only startup, simulated and actual child crash/relaunch, pause, occupied-port refusal, persistent restart budget and stale heartbeat recovery request.');
 }

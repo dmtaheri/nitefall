@@ -6,6 +6,7 @@ $root=Join-Path $prod 'Watchdog'
 $task='Nitefall Production Watchdog'
 $flag=Join-Path $root 'paused'
 $status=Join-Path $root 'status.json'
+$upgrade=Join-Path $root 'upgrade.json'
 if (-not (Test-Path -LiteralPath (Join-Path $root 'installed'))) { throw 'Production watchdog is not installed.' }
 $t=Get-ScheduledTask -TaskName $task
 switch ($Action) {
@@ -17,6 +18,19 @@ switch ($Action) {
         } else { Write-Host 'Waiting for initial heartbeat.' }
         Write-Host "Pause requested: $(Test-Path -LiteralPath $flag)"
         Write-Host "Release controller lock: $(Test-Path -LiteralPath (Join-Path $prod 'Deployment\controller.lock'))"
+        Write-Host "Watchdog upgrade incomplete: $(Test-Path -LiteralPath $upgrade)"
+        try {
+            $result=(Get-ScheduledTaskInfo -TaskName $task -ErrorAction Stop).LastTaskResult
+            Write-Host "Last Task Scheduler result: $result"
+        } catch { Write-Warning 'Last Task Scheduler result is unavailable.' }
+        $diagnostic=Join-Path $root 'startup-error.json'
+        if (Test-Path -LiteralPath $diagnostic) {
+            . (Join-Path $PSScriptRoot 'production-watchdog-upgrade.ps1')
+            $failure=Read-WatchdogStartupDiagnostic $diagnostic
+            if ($failure) {
+                Write-Host ("Last startup error: {0} {1} ({2:u})" -f $failure.Stage,$failure.Code,$failure.Time.UtcDateTime)
+            } else { Write-Warning 'Last watchdog startup diagnostic is unavailable.' }
+        }
     }
     'Pause' {
         if (Test-Path -LiteralPath (Join-Path $prod 'DatabaseBackup\operation.lock')) { throw 'Backup or restore test active; wait until complete.' }
@@ -24,13 +38,22 @@ switch ($Action) {
         Write-Host 'Pause requested. Active calls end; allow up to 150 seconds for app and database shutdown. Check Status for paused and controller lock False before deploying or playing.'
     }
     'Resume' {
-        if (Test-Path -LiteralPath (Join-Path $prod 'Deployment\controller.lock')) { throw 'Release controller still active or interrupted. Stop manual production normally first.' }
-        foreach ($port in @(3100,3101,55432)) {
-            if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) { throw "Port $port occupied. Stop manual production normally first." }
+        . (Join-Path $PSScriptRoot 'production-watchdog-upgrade.ps1')
+        $operation=Enter-WatchdogUpgrade $root
+        try {
+            if (Test-Path -LiteralPath $upgrade) { throw 'Watchdog upgrade incomplete. Use the updater with -Action Recover or -Action Restore.' }
+            if (Test-Path -LiteralPath (Join-Path $prod 'Deployment\controller.lock')) { throw 'Release controller still active or interrupted. Stop manual production normally first.' }
+            if (Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object { $_.LocalPort -in @(3100,3101,55432) }) {
+                throw 'A production port is occupied. Stop manual production normally first.'
+            }
+            $currentTask=Get-ScheduledTask -TaskName $task
+            if ($currentTask.State -eq 'Disabled') { throw 'The watchdog task is disabled. Production remains paused.' }
+            if ($currentTask.State -ne 'Running') { Start-ScheduledTask -TaskName $task -ErrorAction Stop }
+            if (Test-Path -LiteralPath $flag) { Remove-Item -LiteralPath $flag -Force -ErrorAction Stop }
+            Write-Host 'Resume requested. Check Status after startup. Restart budget still applies.'
+        } finally {
+            $operation.Dispose()
         }
-        Remove-Item -LiteralPath $flag -Force -ErrorAction SilentlyContinue
-        if ($t.State -ne 'Running') { Start-ScheduledTask -TaskName $task }
-        Write-Host 'Resume requested. Check Status after startup. Restart budget still applies.'
     }
     'TestCrash' {
         if ($t.State -ne 'Running' -or (Test-Path -LiteralPath $flag)) { throw 'Watchdog must be running and not paused.' }

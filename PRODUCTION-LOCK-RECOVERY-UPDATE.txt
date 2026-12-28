@@ -20,19 +20,24 @@ INSTALL
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Pause
    Wait for Status to report task Running, status paused, controller lock False.
    This ends production calls; don't pause during backup/restore.
-5. Update the installed stable runner:
+5. Update the installed stable runner from normal PowerShell as the account
+   that owns the scheduled task:
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Update-NitefallProductionWatchdog.ps1
-   This stops only the already paused supervisor, temporarily disables its
-   existing scheduled task, preserves previous runner copies in its private
-   runtime folder, updates the scripts, then re-enables and starts the same task.
-   The pause marker is preserved. No need to re-register or manually delete
-   either lock. If the old supervisor leaves a stale lock, the new runner
-   automatically archives it after validation. The lock must be at least
-   30 seconds old; Task Scheduler's existing retry settings may delay startup.
+   The updater saves both runner snapshots and their checksums before changing
+   the task or the installed scripts. It disables the task and requests a normal
+   task stop. If Node remains detached, it checks the locked PID against the
+   exact task executable and script, task account, creation time, and paused
+   offline state. It stops only that verified supervisor PID. A verified system
+   conhost child is left to Windows. Any other child or uncertain identity
+   blocks the update.
+   The updater runs the existing guarded stale-lock recovery from the operator
+   session before replacing the files. It then starts the same task and waits
+   for a fresh paused heartbeat. Keep ports 3100, 3101 and 55432 free for this
+   offline handoff. No task re-registration or manual lock deletion is needed.
 6. Check Status again:
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Status
-   Expect a fresh paused heartbeat and controller lock False. If the old
-   supervisor lock was left behind, events include stale-lock-recovered.
+   Expect a fresh paused heartbeat, controller lock False, and upgrade
+   incomplete False. An archived stale lock is reported by the updater.
    Resume normally:
    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Production-Watchdog-Control.ps1 -Action Resume
    Wait for healthy status; Invoke-RestMethod http://localhost:3100/api/health
@@ -72,16 +77,35 @@ The existing System Health dashboard design and public frontend are untouched.
 New recovery events are visible in the status command; older dashboard code
 may filter them out. No application deployment is necessary for this fix.
 
-If the upgrade refuses because an old supervisor process is alive, do not
-overwrite the runner or manually kill unrelated processes. Production remains
-paused; share the error and process list. If interrupted after disabling the
-task, inspect runner files and old supervisor first; do not resume until
-verified. The existing task definition is unchanged.
+INTERRUPTED UPGRADES
+If Status shows Watchdog upgrade incomplete: True, keep the watchdog paused.
+Use one of these commands as the task account:
 
-COMMIT AFTER TESTING
-git add scripts/Apply-ProductionLockRecovery.cjs scripts/production-lock-recovery.cjs scripts/Production-Watchdog.cjs scripts/production-watchdog-core.cjs scripts/Production-Watchdog-Control.ps1 scripts/Install-NitefallProductionWatchdog.ps1 scripts/Update-NitefallProductionWatchdog.ps1 scripts/Production-Release.cjs integration/production-lock-recovery-test.cjs .github/workflows/nitefall-regression.yml PRODUCTION-LOCK-RECOVERY-UPDATE.txt
-git commit -m "Recover stale production watchdog locks and validate heartbeat status"
-git push
-Wait for GitHub Actions. There is no need to deploy this maintenance-only
-change immediately; the installed runner is updated separately. Actual Windows
-WMI/Task Scheduler/production recovery must be validated on the host.
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Update-NitefallProductionWatchdog.ps1 -Action Recover
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Update-NitefallProductionWatchdog.ps1 -Action Restore
+
+Recover reinstalls the complete saved candidate even if copying was interrupted
+or the checkout changed. Restore reinstalls the verified pre-upgrade runner.
+Each runner file is verified before it replaces the installed file. Both
+actions require the same offline and process checks and a fresh paused
+heartbeat from the verified supervisor before clearing the journal. If the
+candidate is corrupt, Restore can reinstall an intact backup. If the journal itself
+is unreadable, keep production paused and investigate the saved snapshots
+before choosing a runner. The release journal and approved application version
+are independent of the runner snapshots. Previous runner copies stay in
+RunnerBackup-... under the private watchdog directory.
+
+For a scheduled startup exit, check Status for the timestamp, phase, and
+sanitized failure code. Compare the timestamp to the attempted start because
+the last diagnostic is retained. If there is no matching diagnostic, check the
+task's LastTaskResult and Windows Task Scheduler history. Failures before Node
+starts may never reach the watchdog diagnostic. Older interruptions without an
+upgrade journal cannot be restored by these commands. Verify the installed
+files, pause state, task and lock ownership first. Do not delete locks, clear a
+pending deployment, or terminate a process tree as a shortcut.
+
+TESTING
+Run tests/production-watchdog-upgrade.ps1 with PowerShell and run the watchdog
+and lock-recovery integrations with Node. These use temporary fixtures. An
+approved maintenance window is required to validate the installed Task Scheduler
+and WMI handoff. The runner upgrade is separate from application deployment.

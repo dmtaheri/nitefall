@@ -1,6 +1,6 @@
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os'),assert=require('node:assert/strict');
-const {recoverLocks,acquireGate,optionalLock,absent,effectiveStatus}=require('../scripts/production-lock-recovery.cjs');
+const {recoverLocks,acquireGate,optionalLock,absent,effectiveStatus,statusReport}=require('../scripts/production-lock-recovery.cjs');
 const patch=require('../scripts/Apply-ProductionLockRecovery.cjs');
 const root=path.resolve(__dirname,'..');
 const NOW=Date.parse('2026-12-26T16:40:00Z');
@@ -41,11 +41,27 @@ async function main(){
   ['future lock',({c})=>fs.writeFileSync(c,lockRecord(1234,NOW+1000))],
   ['new lock',({c})=>fs.writeFileSync(c,lockRecord(1234,NOW-1000))],
   ['changed lock during checks',({c,options})=>options.portsFree=async()=>{fs.writeFileSync(c,lockRecord(5678));return true}],
-  ['pending appeared during checks',({state,approved,options})=>options.portsFree=async()=>{fs.writeFileSync(state,JSON.stringify({...approved,pending:{sha:'b'.repeat(40),kind:'release'}}));return true}]
+  ['pending appeared during checks',({state,approved,options})=>options.portsFree=async()=>{fs.writeFileSync(state,JSON.stringify({...approved,pending:{sha:'b'.repeat(40),kind:'release'}}));return true}],
+  ['approved release changed during checks',({state,approved,options})=>options.portsFree=async()=>{fs.writeFileSync(state,JSON.stringify({...approved,active:{sha:'b'.repeat(40),kind:'release'}}));return true}]
  ])await fixture(async f=>{change(f);await assert.rejects(recoverLocks(f.options),undefined,name);assert.ok(fs.existsSync(f.c)&&fs.existsSync(f.w),name+' must keep both locks')});
  await fixture(async({options,c,w})=>{
   assert.deepEqual(await recoverLocks({...options,includeSupervisor:false}),['controller.lock']);
   assert.ok(!fs.existsSync(c)&&fs.existsSync(w));
+ });
+ await fixture(async({options,c,w})=>{
+  fs.unlinkSync(c);fs.unlinkSync(w);
+  await assert.rejects(recoverLocks({...options,requireOffline:true,dbStopped:()=>false}),{recoveryCode:'production-database'});
+  await assert.rejects(recoverLocks({...options,requireOffline:true,portsFree:async()=>{
+   fs.writeFileSync(w,lockRecord());
+   return true;
+  }}),{recoveryCode:'lock-changed'});
+  assert.ok(fs.existsSync(w));
+ });
+ await fixture(async({options,c,w})=>{
+  await assert.rejects(recoverLocks({...options,requireOffline:true,recheck(){
+   throw Error('pause marker changed');
+  }}),/pause marker changed/);
+  assert.ok(fs.existsSync(c)&&fs.existsSync(w));
  });
  // The live PID probe must never consider the current process dead.
  assert.equal(absent(process.pid),false);
@@ -58,6 +74,12 @@ async function main(){
  assert.equal(effectiveStatus({...good,updatedAt:new Date(NOW+10000).toISOString()},true,NOW),'stale');
  assert.equal(effectiveStatus({...good,status:'paused'},true,NOW),'paused');
  assert.equal(effectiveStatus({status:'bad'},true,NOW),'unknown');
+ const publicReport=statusReport({...good,childPid:123,failures:0,unexpected:'fixture private state',
+  events:[{event:'server-ready',time:good.updatedAt,extra:'fixture private state'},{event:'fixture private event',time:good.updatedAt}]},'fixture private task');
+ assert.equal(publicReport.childPid,123);
+ assert.deepEqual(publicReport.events,[{event:'server-ready',time:good.updatedAt}]);
+ assert.equal(publicReport.taskState,'Unknown');
+ assert.ok(!JSON.stringify(publicReport).includes('fixture private'));
  // Both integration patches must remain idempotent on the installed project.
  const controller=fs.readFileSync(path.join(root,'scripts','Production-Release.cjs'),'utf8').replace(/\r\n/g,'\n');
  const workflow=fs.readFileSync(path.join(root,'.github','workflows','nitefall-regression.yml'),'utf8').replace(/\r\n/g,'\n');

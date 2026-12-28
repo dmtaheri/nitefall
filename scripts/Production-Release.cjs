@@ -211,6 +211,7 @@ async function main(){
   if(!supervised&&fs.existsSync(path.join(watchDir,'installed'))&&!fs.existsSync(path.join(watchDir,'paused')))throw Error('Pause the production watchdog before manual production operations');
   // Recovery is intentionally manual and only possible when no managed PID
   // remains and all three production ports are free.
+  if(fs.existsSync(path.join(watchDir,'upgrade.json')))throw Error('Complete the interrupted watchdog upgrade before starting a production release');
   if(action==='recover'){
     await portsFree([3100,3101,55432]);
     if(fs.existsSync(lock)){
