@@ -88,7 +88,7 @@ function layout(root,port=beta.dbPort){
   intent:path.join(root,'provisioning.json'),ready:path.join(root,'ready.json')};
 }
 
-const envKeys=new Set(['PATH','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','HOME','USERPROFILE','TEMP','TMP','TMPDIR']);
+const envKeys=new Set(['PATH','SYSTEMROOT','WINDIR','COMSPEC','PATHEXT','HOME','USERPROFILE','LOCALAPPDATA','APPDATA','XDG_CONFIG_HOME','TEMP','TMP','TMPDIR']);
 function childEnv(extra={}){
  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>envKeys.has(key.toUpperCase())));
  return {...env,LANG:'C',LC_ALL:'C',...extra};
@@ -213,23 +213,44 @@ async function withWindowsServer(p,tools,work){
  const result=await new Promise(resolve=>{
   launcher.once('exit',resolve);launcher.once('error',()=>resolve(null));
  });
- async function verifiedPid(){
-  const [pid,dir,start,port]=read(pidFile,8192).split(/\r?\n/);
-  if(!/^[1-9]\d{0,9}$/.test(pid)||!samePath(dir,p.data)||port!==String(p.port)||
+ async function verifiedPostmaster(expected){
+  const raw=read(pidFile,8192);
+  const [pid,dir,start,port]=raw.split(/\r?\n/);
+  if((expected&&pid!==expected.pid)||!/^[1-9]\d{0,9}$/.test(pid)||!samePath(dir,p.data)||port!==String(p.port)||
      !/^\d{1,12}$/.test(start)||Number(start)<started-1||Number(start)>Date.now()/1000+1)fail('beta-postmaster-identity-mismatch');
   const ps=path.join(process.env.SystemRoot||'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
   const script=`$ErrorActionPreference='Stop'
+   $handle=Get-Process -Id ([int]$env:NITEFALL_CHECK_PID)
+   try {
+   $null=$handle.Handle
+   if ($handle.HasExited) { exit 2 }
    $p=Get-CimInstance Win32_Process -Filter ('ProcessId='+$env:NITEFALL_CHECK_PID)
+   $owner=Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid
+   $me=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
    $m=[regex]::Match($p.CommandLine,'(?:^|\\s)-D\\s+(?:"([^"]+)"|([^\\s"]+))(?:\\s|$)')
    $dir=if ($m.Groups[1].Success) { $m.Groups[1].Value } else { $m.Groups[2].Value }
-   if (!$p -or $p.ExecutablePath -ne $env:NITEFALL_CHECK_EXE -or !$m.Success -or
+   if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $me -or $p.ExecutablePath -ne $env:NITEFALL_CHECK_EXE -or !$m.Success -or
        [IO.Path]::GetFullPath($dir) -ne $env:NITEFALL_CHECK_DATA -or
-       [Math]::Abs(([DateTimeOffset]$p.CreationDate).ToUnixTimeSeconds()-[long]$env:NITEFALL_CHECK_START) -gt 5) { exit 2 }`;
-  try{await command(ps,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{timeout:10000,env:childEnv({
+       [Math]::Abs(([DateTimeOffset]$p.CreationDate).ToUnixTimeSeconds()-[long]$env:NITEFALL_CHECK_START) -gt 5 -or
+       [Math]::Abs(($handle.StartTime.ToUniversalTime()-([DateTimeOffset]$p.CreationDate).UtcDateTime).TotalSeconds) -gt 1) { exit 2 }
+   $birth=[string]$handle.StartTime.ToUniversalTime().Ticks
+   if ($env:NITEFALL_STOP_BIRTH) {
+    $original=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:NITEFALL_CHECK_RECORD))
+    if ($birth -cne $env:NITEFALL_STOP_BIRTH -or
+        [IO.File]::ReadAllText((Join-Path $env:NITEFALL_CHECK_DATA 'postmaster.pid')) -cne $original -or $handle.HasExited) { exit 2 }
+    & $env:NITEFALL_PG_CTL -D $env:NITEFALL_CHECK_DATA -m fast -w -t 30 stop | Out-Null
+    if ($LASTEXITCODE -ne 0 -or !$handle.WaitForExit(3000)) { exit 3 }
+   }
+   [Console]::WriteLine($birth)
+   } finally { $handle.Dispose() }`;
+  let birth;
+  try{birth=(await command(ps,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{timeout:expected?40000:10000,env:childEnv({
    NITEFALL_CHECK_PID:pid,NITEFALL_CHECK_EXE:tools.postgres,
-   NITEFALL_CHECK_DATA:p.data,NITEFALL_CHECK_START:start
-  })});}catch{fail('beta-postmaster-identity-mismatch');}
-  return pid+':'+start;
+   NITEFALL_CHECK_DATA:p.data,NITEFALL_CHECK_START:start,NITEFALL_CHECK_RECORD:Buffer.from(raw).toString('base64'),
+   NITEFALL_PG_CTL:tools.pg_ctl,NITEFALL_STOP_BIRTH:expected?.birth||''
+  })})).trim();}catch{fail(expected?'beta-postmaster-stop-unverified':'beta-postmaster-identity-mismatch');}
+  if(!/^\d{15,20}$/.test(birth))fail('beta-postmaster-identity-mismatch');
+  return {pid,birth};
  }
  let owned;
  try{
@@ -238,13 +259,12 @@ async function withWindowsServer(p,tools,work){
    try{code=classifyStartup(read(diagnostic,32768));}catch{}
    fail(code);
   }
-  owned=await verifiedPid();
+  owned=await verifiedPostmaster();
   return await work();
  }finally{
   if(stat(pidFile)){
-   const current=await verifiedPid();
-   if(owned&&owned!==current)fail('beta-postmaster-identity-mismatch');
-   await command(tools.pg_ctl,['-D',p.data,'-m','fast','-w','-t','30','stop'],{timeout:35000});
+   const current=owned||await verifiedPostmaster();
+   await verifiedPostmaster(current);
    if(stat(pidFile))fail('beta-postgres-stop-unverified');
    await removeTemporaryFile(diagnostic);
   }else{
@@ -286,9 +306,18 @@ async function withForegroundServer(p,tools,work){
    if(ready)fail('beta-postgres-exited-before-shutdown');
   }else{
    if(!ownsServer()){child.stderr.destroy();child.unref();fail('beta-shutdown-identity-unverified');}
-   try{await command(tools.pg_ctl,['-D',p.data,'-m','fast','-w','-t','30','stop'],{stdio:'ignore',timeout:35000});}
+   let code;
+   try{
+    if(!child.kill('SIGINT'))fail('beta-postgres-stop-failed');
+    const timer=AbortSignal.timeout(35000);
+    code=await new Promise((resolve,reject)=>{
+     const abort=()=>reject(Error('beta-postgres-stop-timeout'));
+     timer.addEventListener('abort',abort,{once:true});
+     done.then(value=>{timer.removeEventListener('abort',abort);resolve(value);});
+    });
+   }
    catch{child.stderr.destroy();child.unref();fail('beta-postgres-stop-failed');}
-   if(await done!==0||stat(path.join(p.data,'postmaster.pid')))fail('beta-postgres-stop-unverified');
+   if(code!==0||stat(path.join(p.data,'postmaster.pid')))fail('beta-postgres-stop-unverified');
   }
  }
 }
@@ -335,7 +364,7 @@ async function bootstrap(p,passwords,id){
     CREATE FUNCTION nitefall.beta_data_directory() RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO pg_catalog AS $$ SELECT current_setting('data_directory') $$;
     REVOKE ALL ON FUNCTION nitefall.beta_data_directory() FROM PUBLIC;
-    GRANT EXECUTE ON FUNCTION nitefall.beta_data_directory() TO nitefall_backup,nitefall_migrator;
+    GRANT EXECUTE ON FUNCTION nitefall.beta_data_directory() TO nitefall_backup,nitefall_migrator,nitefall_moderator;
     COMMIT;`);
   // The marker and the data-directory attestation stay owned by postgres.
   for(const table of tables)await db.query('ALTER TABLE nitefall.'+table+' OWNER TO nitefall_migrator');
@@ -389,6 +418,14 @@ async function applyPlan(p,tools,releaseSha,plan,passwords,cancelled){
  finally{await close(client);}
 }
 
+async function verifyProvisioned(p,tools){
+ readIdentity(p,p.intent);
+ const ready=readIdentity(p,p.ready);
+ await checkClusterPermissions(p);
+ if(JSON.stringify(configHashes(p))!==JSON.stringify(ready.config)||await systemId(p,tools)!==ready.systemId)fail('beta-cluster-files-changed');
+ return ready;
+}
+
 async function operate({action,p,bin,releaseSha,plan,cancelled=()=>false}){
  await requirePrivateRoot(p.root);
  if(action==='status'){
@@ -403,10 +440,7 @@ async function operate({action,p,bin,releaseSha,plan,cancelled=()=>false}){
  try{
   if(cancelled())fail('beta-operation-cancelled');
   if(action==='migrate'){
-   readIdentity(p,p.intent);
-   const ready=readIdentity(p,p.ready);
-   if(JSON.stringify(configHashes(p))!==JSON.stringify(ready.config)||await systemId(p,tools)!==ready.systemId)fail('beta-cluster-files-changed');
-   await checkClusterPermissions(p);
+   await verifyProvisioned(p,tools);
    // Each file is validated against the fixed profile and role before it can be used.
    const passwords={migration:readCredentials(p,'migration.env',roles.migration),backup:readCredentials(p,'backup.env',roles.backup)};
    return (await withServer(p,tools,()=>applyPlan(p,tools,releaseSha,plan,passwords,cancelled))).status;
@@ -444,4 +478,5 @@ host nitefall nitefall_app,nitefall_moderator,nitefall_backup,nitefall_migrator 
  }finally{fs.rmdirSync(p.lock);}
 }
 
-module.exports={layout,operate,connect,close,readPlan,readCredentials,withServer,binTools,baseline};
+module.exports={layout,operate,connect,close,readPlan,readCredentials,withServer,binTools,baseline,
+ requirePrivateRoot,requirePrivatePaths,directory,regular,read,ownFile,command,portFree,childEnv,removeTemporaryFile,bootstrapIdentity,systemId,verifyProvisioned};

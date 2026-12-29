@@ -12,7 +12,7 @@ const isolated = [
   'test-matchmaking.cjs', 'test-chat.cjs', 'test-video.cjs',
   ...[
     'admin', 'analytics', 'auto-start', 'ban-ui', 'bans', 'behavior-load',
-    'beta-provisioning', 'blocking', 'connections', 'database-cleanup', 'default-ip',
+    'beta-operations', 'beta-provisioning', 'blocking', 'connections', 'database-cleanup', 'default-ip',
     'dependency-audit', 'environment', 'features', 'friday-card', 'friday-schedule-ui',
     'friday-schedule', 'gps-location', 'hosted-beta', 'lifecycle', 'load-testing',
     'location-validation-ui', 'location-validation', 'production-release', 'rate-limit-ui',

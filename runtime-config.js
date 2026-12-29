@@ -34,6 +34,7 @@ function readRuntimeConfig(env=process.env){
         env.PGPASSWORD.length<16||new Set([env.PGPASSWORD,env.NITEFALL_ADMIN_DB_PASSWORD,env.NITEFALL_ADMIN_PASSWORD]).size!==3))throw fail();
     const db=Object.freeze({host:'127.0.0.1',database:'nitefall',port:p.dbPort,user:'nitefall_app',password:env.PGPASSWORD,ssl:false,options:'-c timezone=UTC'});
     if(p.name==='beta'&&env.NITEFALL_PRODUCTION_CONTROLLER!==undefined)throw fail();
+    if(p.name!=='beta'&&env.NITEFALL_BETA_CONTROLLER!==undefined)throw fail();
     return Object.freeze({...p,db,beta});
 }
 async function assertDatabaseIdentity(pool,profile,role='nitefall_app'){

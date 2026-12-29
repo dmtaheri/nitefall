@@ -63,7 +63,8 @@ const withClient=async(p,role,password,work)=>{
  const client=await connect(p,role,password);
  try{return await work(client);}finally{await close(client);}
 };
-const postgresBin=process.argv[2]==='--postgres'&&process.argv.length===4?process.argv[3]:undefined;
+const operations=process.argv[4]==='--operations';
+const postgresBin=process.argv[2]==='--postgres'&&(process.argv.length===4||operations&&process.argv.length===5)?process.argv[3]:undefined;
 
 async function main(){
  assert.ok(process.argv.length===2||postgresBin,'Expected no arguments or --postgres <absolute bin>');
@@ -120,6 +121,37 @@ async function main(){
    NITEFALL_BETA_ACCESS_TEAM:'fixture-team',NITEFALL_BETA_ACCESS_AUDIENCE:'f'.repeat(64)});
   assert.equal(new Set([app,backup,migration,moderator,env.NITEFALL_ADMIN_PASSWORD]).size,5);
   assert.equal(fs.existsSync(path.join(p.secrets,'initdb-password.tmp')),false);
+  if(operations){
+   const B=require('../scripts/beta-operations.cjs'),A=require('../scripts/Beta-Backup.cjs'),C=require('../scripts/production-backup-core.cjs');
+   const {checkSchema}=require('../scripts/Beta-Release.cjs');
+   const store=await B.workspace(newRoot(parent,'backup'),{backup:true});
+   const repo=path.resolve(__dirname,'..');
+   let name;
+   const archiveTarget={...store,port};
+   await withServer(p,tools,async()=>{
+    await checkSchema(p,{env,source:p},repo);
+    await assert.rejects(checkSchema(p,{env,source:{data:path.join(parent,'foreign')}},repo),/directory-mismatch/);
+    name=await A.backup(archiveTarget,{env:{PGPASSWORD:backup},source:p},tools);
+   });
+   await assert.rejects(C.verifyPair(store.archives,name),/Wrong backup identity/);
+   let reserved=await reservePort();
+   if(reserved.address().port===port){
+    const firstReservation=reserved;
+    try{reserved=await reservePort();}finally{await stop(firstReservation);}
+   }
+   const restorePort=reserved.address().port;
+   await stop(reserved);
+   const receipt=await A.restore(archiveTarget,tools,restorePort);
+   assert.equal(receipt.archive,name);
+   assert.equal(await A.prune(archiveTarget,receipt),0);
+   await assert.rejects(A.prune(archiveTarget,{...receipt,sourcePort:55432}),/beta-restore-receipt-invalid/);
+   await assert.rejects(A.prune(archiveTarget,{...receipt,verifiedAt:'2020-01-01T00:00:00Z'}),/beta-restore-receipt-invalid/);
+   await assert.rejects(A.restore(archiveTarget,tools,55434),/beta-restore-port-invalid/);
+   await assert.rejects(A.restore(archiveTarget,tools,port),/beta-restore-port-invalid/);
+   fs.appendFileSync(path.join(store.archives,name),'corruption');
+   await assert.rejects(A.restore(archiveTarget,tools,restorePort),/Backup length mismatch/);
+   console.log('PASS: beta archive identity, backup, scratch restore, grants, migration attestation, and integrity refusal.');
+  }
   const denied=(c,sql)=>assert.rejects(c.query(sql),{code:'42501'});
   await withServer(p,tools,async()=>{
    await assert.rejects(run('migrate'),/beta-postmaster-already-present/);

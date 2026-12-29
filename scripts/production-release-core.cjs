@@ -44,13 +44,13 @@ function schemaChanged(names) {
 }
 const delay = ms => new Promise(r=>setTimeout(r,ms));
 let probeId=0;
-function probePrivateReadiness(child,signal){
+function probePrivateReadiness(child,signal,profile='production'){
   if(!child.connected||signal.aborted)return Promise.resolve(false);
   const id=++probeId;
   return new Promise(resolve=>{
     const unavailable=()=>finish(false);
     const receive=msg=>{
-      if(msg?.type==='production-readiness-result'&&msg.id===id)finish(msg.ready===true);
+      if(msg?.type===profile+'-readiness-result'&&msg.id===id)finish(msg.ready===true);
     };
     function finish(ready){
       child.off('message',receive);
@@ -64,7 +64,7 @@ function probePrivateReadiness(child,signal){
     child.once('exit',unavailable);
     signal.addEventListener('abort',unavailable,{once:true});
     try {
-      child.send({type:'production-readiness',id},err=>{if(err)unavailable();});
+      child.send({type:profile+'-readiness',id},err=>{if(err)unavailable();});
     } catch {
       unavailable();
     }

@@ -16,7 +16,7 @@ function atomicWrite(file,obj){
  const tmp=file+'.'+crypto.randomUUID()+'.tmp';
  try{fs.writeFileSync(tmp,JSON.stringify(obj,null,2)+'\n',{flag:'wx',mode:0o600});fs.renameSync(tmp,file)}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
 }
-function createSupervisor({dir,launch,blocked,now=Date.now,retryMs=15000,heartbeatMs=120000,startupMs=360000,stopMs=150000}){
+function createSupervisor({dir,launch,blocked,profile='production',now=Date.now,retryMs=15000,heartbeatMs=120000,startupMs=360000,stopMs=150000}){
  const prior=readPrior(dir,now());
  const state={status:'waiting',updatedAt:new Date(now()).toISOString(),lastHealthy:prior?.lastHealthy||null,attempts:attempts(prior?.attempts,now()),events:Array.isArray(prior?.events)?prior.events.slice(-50).filter(e=>e&&allowedEvents.has(e.event)&&Number.isFinite(Date.parse(e.time))).map(e=>({event:e.event,time:new Date(e.time).toISOString()})):[],failures:0,childPid:null};
  let child=null,started=0,lastMessage=0,lastExit=-Infinity,stopping=0,busy=false,closing=false,everReady=false;
@@ -24,14 +24,14 @@ function createSupervisor({dir,launch,blocked,now=Date.now,retryMs=15000,heartbe
  function event(name){state.events.push({time:new Date(now()).toISOString(),event:name});state.events=state.events.slice(-50)}
  function status(value,e){if(state.status!==value){state.status=value;if(e)event(e)}}
  function save(){state.updatedAt=new Date(now()).toISOString();state.attempts=attempts(state.attempts,now());atomicWrite(flag('status.json'),state)}
- function stop(){if(!child||stopping)return;stopping=now()||1;status('stopping','restart-requested');try{child.send({type:'production-watchdog-stop'},()=>{})}catch{}}
+ function stop(){if(!child||stopping)return;stopping=now()||1;status('stopping','restart-requested');try{child.send({type:profile+'-watchdog-stop'},()=>{})}catch{}}
  function ended(c){if(c!==child)return;child=null;state.childPid=null;state.failures=0;stopping=0;lastExit=now();status('waiting','server-exited');save()}
  function start(){
   state.attempts.push(now());status('starting','server-launched');save();
   try{
    const c=launch();child=c;started=lastMessage=now();everReady=false;state.childPid=c.pid||null;
    c.on('message',m=>{
-    if(child!==c||stopping||m?.type!=='production-watchdog'||!['healthy','unresponsive'].includes(m.status)||!Number.isInteger(m.failures)||m.failures<0||m.failures>3)return;
+    if(child!==c||stopping||m?.type!==profile+'-watchdog'||!['healthy','unresponsive'].includes(m.status)||!Number.isInteger(m.failures)||m.failures<0||m.failures>3)return;
     lastMessage=now();state.failures=m.failures;
     if(m.status==='healthy'&&m.failures===0){everReady=true;state.lastHealthy=new Date(now()).toISOString();status('healthy','server-ready')}
     else status('unresponsive','server-unresponsive');
@@ -45,7 +45,7 @@ function createSupervisor({dir,launch,blocked,now=Date.now,retryMs=15000,heartbe
   try{
    state.attempts=attempts(state.attempts,now());
    const paused=closing||fs.existsSync(flag('paused'));
-   const crash=fs.existsSync(flag('test-crash'));
+   const crash=profile==='production'&&fs.existsSync(flag('test-crash'));
    if(crash){fs.unlinkSync(flag('test-crash'));if(!paused&&child&&!stopping&&state.status==='healthy'&&state.attempts.length<MAX){event('test-crash');child.send({type:'production-watchdog-test-crash'},()=>{})}}
    if(child){
     if(paused)stop();

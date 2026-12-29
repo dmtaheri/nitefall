@@ -105,3 +105,8 @@ jobs:
           node integration/private-beta-window-test.cjs
       - name: Verify isolated hosted beta provisioning
         run: node tests/beta-provisioning.cjs --postgres /usr/lib/postgresql/16/bin
+      - name: Verify isolated hosted beta operations
+        run: node tests/beta-provisioning.cjs --postgres /usr/lib/postgresql/16/bin --operations
+      - name: Verify beta watchdog launcher recovery
+        shell: pwsh
+        run: ./tests/beta-watchdog-upgrade.ps1

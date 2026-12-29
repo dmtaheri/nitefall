@@ -96,7 +96,7 @@ function createSystemHealth({pool,stats,bansReady,logger,now=Date.now,mono=()=>p
     }
     function snapshot(){
         const live=stats();
-        const watchdog=profileFor().name==='beta'?{watchdog:{status:'not-configured',events:[]}}:{
+        const watchdog=profileFor().name==='beta'?{watchdog:dashboardState(runtimeDirectory('Watchdog'))}:{
             watchdog:profileFor().name==='production'?dashboardState(runtimeDirectory('Watchdog')):dashboardState()
         };
         return {startedAt,timestamp:new Date(now()).toISOString(),sampleIntervalSeconds:intervalMs/1000,

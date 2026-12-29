@@ -28,17 +28,19 @@ function publicHealth(limits,checkDatabase,environment,connectedClients){
 
 // Only the release controller can send messages on the inherited IPC channel.
 // Keep a single DB check running even if a controller deadline expires first.
-function installProductionReadiness(channel,applicationReady,checkDatabase){
+function installProductionReadiness(channel,applicationReady,checkDatabase,profile='production'){
     let checking=false;
     channel.on('message',async msg=>{
-        if(msg?.type!=='production-readiness' || !Number.isSafeInteger(msg.id) || checking)return;
+        if(msg?.type!==profile+'-readiness' || !Number.isSafeInteger(msg.id) || checking)return;
         checking=true;
         let ready=false;
         try {
             ready=applicationReady()&&await checkDatabase()&&applicationReady();
+        } catch {
+            ready=false;
         } finally {
             checking=false;
-            if(channel.connected)channel.send({type:'production-readiness-result',id:msg.id,ready},()=>{});
+            if(channel.connected)channel.send({type:profile+'-readiness-result',id:msg.id,ready},()=>{});
         }
     });
 }

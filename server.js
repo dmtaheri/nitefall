@@ -18,9 +18,17 @@ if(watchdogToken&&process.connected){
 }
 // Private IPC from the production release controller, never an HTTP endpoint.
 const managedProduction=config.name==='production'&&process.env.NITEFALL_PRODUCTION_CONTROLLER==='1'&&process.connected;
+const managedBeta=config.name==='beta'&&process.env.NITEFALL_BETA_CONTROLLER==='1';
+const managed=managedProduction||managedBeta;
+let betaStopping=false,betaStarted=false;
 if(managedProduction){
     process.on('disconnect',()=>watchdogShutdown());
     process.on('message',msg=>{if(msg?.type==='production-controller-stop')watchdogShutdown()});
+}
+if(managedBeta){
+    const stopBeta=()=>{betaStopping=true;if(betaStarted)watchdogShutdown();};
+    process.on('disconnect',stopBeta);
+    process.on('message',msg=>{if(msg?.type==='beta-controller-stop')stopBeta()});
 }
 const eventLog=configureEventLog();
 // Observe fatal exceptions without intercepting Node's normal shutdown.
@@ -167,6 +175,7 @@ io.on('connection', socket => {
     });
 });
 
+let betaAdminServer,betaAdminPool;
 async function startPrivateAdmin() {
     const password = process.env.NITEFALL_ADMIN_PASSWORD;
     const dbPassword = process.env.NITEFALL_ADMIN_DB_PASSWORD;
@@ -187,6 +196,7 @@ async function startPrivateAdmin() {
         const store=createAdminStore(adminPool,()=>registerMatchmaking.getStats(io),()=>limits.snapshot(),()=>({...connections.snapshot(),betaRelayEnabled:Boolean(beta)}),schedule,()=>publishSchedule(true),()=>systemHealth.snapshot(),{allowScheduleOverride:config.allowOverride,allowBetaTest,
             readScheduleActivity:()=>eventLog.snapshot()});
         const privateServer=createAdminServer({password,store,port:config.adminPort,cookieName:config.adminCookie});
+        if(managedBeta){betaAdminServer=privateServer;betaAdminPool=adminPool;}
         privateServer.on('error',err=>{
             logEvent('admin-listener-error',err);
             console.error('Private admin listener unavailable:',safeCode(err));
@@ -201,6 +211,7 @@ async function startPrivateAdmin() {
 }
 
 async function start() {
+    if(managedBeta)await require('./beta-owner-ipc').waitForBetaOwner(process,'beta-application-owned');
     // Never read or write data until its protected environment identity is verified.
     await assertDatabaseIdentity(pool,config);
     await assertDatabaseIdentity(metricsPool,config);
@@ -225,6 +236,7 @@ async function start() {
     if(!cleanupCheck.rows[0]?.ready)throw Object.assign(new Error('Cleanup permission missing'),{code:'CLEANUP_SCHEMA_REQUIRED'});
     await blocks.load();
     await bans.refresh();
+    if(managedBeta&&(betaStopping||!process.connected))throw Error('Beta release controller stopped during startup');
     // Refresh administrator changes without a restart. Do not overlap polls.
     let polling = false;
     const poll = setInterval(async () => {
@@ -264,7 +276,16 @@ async function start() {
         } finally {logEvent('server-stopped');process.exit(0)}
     }
     watchdogShutdown=shutdown;
+    if(managedBeta&&(betaStopping||!process.connected)){
+        await shutdown();return;
+    }
+    betaStarted=managedBeta;
     if(managedProduction)installProductionReadiness(process,()=>server.listening&&!stopping,checkDatabase);
+    if(managedBeta)installProductionReadiness(process,()=>server.listening&&betaAdminServer?.listening&&!stopping,async()=>{
+        await assertDatabaseIdentity(pool,config);
+        await assertDatabaseIdentity(betaAdminPool,config,'nitefall_moderator');
+        return bans.isReady();
+    },'beta');
     process.once('SIGINT',shutdown);
     process.once('SIGTERM',shutdown);
     server.listen(PORT, '127.0.0.1', () => {
@@ -288,12 +309,12 @@ async function start() {
 }
 start().catch(async err => {
     // Startup failure owns shutdown until both pools have finished closing.
-    if(managedProduction)watchdogShutdown=()=>{};
+    if(managed)watchdogShutdown=()=>{};
     logEvent('startup-failed',err);
     console.error('Database startup check failed:',safeCode(err));
     if(err?.code==='configuration-error')console.error('Database environment marker is missing or does not match this profile.');
     await pool.end().catch(() => {});
     await metricsPool.end().catch(()=>{});
     process.exitCode = 1;
-    if(managedProduction&&process.connected)process.disconnect();
+    if(managed&&process.connected)process.disconnect();
 });

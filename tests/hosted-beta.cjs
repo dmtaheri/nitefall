@@ -5,6 +5,7 @@ const {generateKeyPairSync,sign}=require('node:crypto');
 const {EventEmitter,once}=require('node:events');
 const fs=require('node:fs'),http=require('node:http'),os=require('node:os'),path=require('node:path');
 const {createAccessVerifier}=require('../cloudflare-access');
+const {probePrivateReadiness}=require('../scripts/production-release-core.cjs');
 const {createBetaTurn,issueCookie}=require('../cloudflare-beta');
 const {createFridaySchedule}=require('../friday-schedule');
 const {assertDatabaseIdentity,readRuntimeConfig,runtimeDirectoryFor}=require('../runtime-config');
@@ -32,6 +33,13 @@ const PORTS=[3000,3001,3100,3101,3200,3201];
 
 function runFixture(){
  const config=readRuntimeConfig();
+ let databaseEnvironment=process.env.NITEFALL_FIXTURE_DATABASE_ENV||config.name;
+ process.on('message',msg=>{
+  if(msg?.type==='fixture-db-identity'){
+   databaseEnvironment=msg.environment;
+   process.send({type:'fixture-db-identity-updated'});
+  }
+ });
  const keys=JSON.parse(process.env.NITEFALL_FIXTURE_KEYS);
  globalThis.fetch=async(url,options)=>{
   assert.equal(url,issuer+'/cdn-cgi/access/certs');
@@ -53,7 +61,7 @@ function runFixture(){
   }
   async query(sql,args=[]){
    if(sql.includes('environment_identity')){
-    return {rows:[{db:'nitefall',role:this.user,port:config.dbPort,environment:config.name}]};
+    return {rows:[{db:'nitefall',role:this.user,port:config.dbPort,environment:databaseEnvironment}]};
    }
    if(sql.includes('AS ready'))return {rows:[{ready:true}]};
    if(sql.startsWith('UPDATE nitefall.sessions SET last_seen_at')){
@@ -203,6 +211,7 @@ async function main(){
  const start=async (name,env=envs[name])=>{
   const child=fork(__filename,['--fixture'],{env:{...env,LOCALAPPDATA:path.join(dir,name),NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
    execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+  if(env.NITEFALL_BETA_CONTROLLER==='1')child.send({type:'beta-application-owned'});
   const exited=once(child,'exit');
   children.push({child,exited});
   const ports=new Map(),deadline=AbortSignal.timeout(6000);
@@ -212,11 +221,19 @@ async function main(){
   try{
    while(ports.size<2)await Promise.race([startupFailure,once(child,'message',{signal:deadline})]);
    const cfg=readRuntimeConfig(env);
-   return {app:ports.get(cfg.publicPort),admin:ports.get(cfg.adminPort),cfg};
+   return {app:ports.get(cfg.publicPort),admin:ports.get(cfg.adminPort),cfg,child};
   }finally{child.off('message',onMessage);}
  };
  try{
-  const [beta,prod,dev]=await Promise.all(['beta','production','development'].map(name=>start(name)));
+  const [beta,prod,dev]=await Promise.all([start('beta',{...envs.beta,NITEFALL_BETA_CONTROLLER:'1'}),start('production'),start('development')]);
+  assert.equal(await probePrivateReadiness(beta.child,AbortSignal.timeout(500),'beta'),true);
+  assert.equal(await probePrivateReadiness(beta.child,AbortSignal.timeout(100),'production'),false);
+  for(const [environment,expected] of [['production',false],['beta',true]]){
+   const changed=once(beta.child,'message',{signal:AbortSignal.timeout(3000)});
+   beta.child.send({type:'fixture-db-identity',environment});
+   assert.equal((await changed)[0].type,'fixture-db-identity-updated');
+   assert.equal(await probePrivateReadiness(beta.child,AbortSignal.timeout(500),'beta'),expected);
+  }
   time=Date.now();
   const assertion=jwt(),origin='https://'+host;
   const proxy={Host:host,'X-Forwarded-Proto':'https','Cf-Access-Jwt-Assertion':assertion};
@@ -299,11 +316,36 @@ async function main(){
   const adminCookie=loggedIn.headers['set-cookie'][0].split(';')[0];
   assert.match(adminCookie,/^nitefall_beta_admin=/);
   assert.equal((await request(beta.admin,{...adminHeaders,Cookie:adminCookie},'/api/session')).status,200);
+  const watchDir=path.join(dir,'beta','Nitefall-Beta','Watchdog');
+  fs.mkdirSync(watchDir,{recursive:true});
+  fs.writeFileSync(path.join(watchDir,'status.json'),JSON.stringify({status:'healthy',updatedAt:new Date().toISOString(),childPid:32123}));
+  const adminHealth=await request(beta.admin,{...adminHeaders,Cookie:adminCookie},'/api/system-health');
+  assert.equal(adminHealth.status,200);
+  const watch=JSON.parse(adminHealth.text).watchdog;
+  assert.equal(watch.status,'healthy');assert.equal(Object.hasOwn(watch,'childPid'),false);
   assert.equal((await request(prod.admin,{Host:'127.0.0.1:3101',Cookie:adminCookie.replace('nitefall_beta_admin','nitefall_prod_admin')},'/api/session')).status,401);
   // The beta issuance budget was used once above. Production still has its own budget.
   for(let i=1;i<30;i++)assert.equal((await request(beta.app,betaHeaders,'/api/session','POST')).status,201);
   assert.equal((await request(beta.app,betaHeaders,'/api/session','POST')).status,429);
   assert.equal((await request(prod.app,local(prod),'/api/session','POST')).status,201);
+  const failed=fork(__filename,['--fixture'],{env:{...envs.beta,LOCALAPPDATA:path.join(dir,'failed'),
+   NITEFALL_BETA_CONTROLLER:'1',NITEFALL_FIXTURE_DATABASE_ENV:'production',NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
+   execArgv:[],stdio:['ignore','ignore','ignore','ipc']});
+  const exit=once(failed,'exit');
+  children.push({child:failed,exited:exit});
+  failed.send({type:'beta-application-owned'});
+  assert.deepEqual(await once(failed,'exit',{signal:AbortSignal.timeout(6000)}),[1,null]);
+  const orphan=fork(__filename,['--fixture'],{env:{...envs.beta,LOCALAPPDATA:path.join(dir,'orphan'),
+   NITEFALL_BETA_CONTROLLER:'1',NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
+   execArgv:[],stdio:['ignore','ignore','ignore','ipc']});
+  const orphanExit=once(orphan,'exit');
+  children.push({child:orphan,exited:orphanExit});
+  const messages=[];
+  orphan.on('message',message=>messages.push(message));
+  orphan.disconnect();
+  await once(orphan,'exit',{signal:AbortSignal.timeout(6000)});
+  assert.equal(messages.some(message=>message.requested===3200||message.requested===3201),false);
+  assert.equal((await request(prod.app,local(prod),'/api/health')).status,200);
   const legacy=await start('legacy',{...envs.production,...betaSettings});
   const legacyHeaders={...betaHeaders,'Cf-Access-Jwt-Assertion':'synthetic.fixture.assertion',
    Cookie:'__Host-nitefall_beta='+issueCookie(legacyInviteConfig)+'; __Host-nitefall_prod_session='+legacyToken};
