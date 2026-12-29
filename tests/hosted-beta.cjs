@@ -34,6 +34,8 @@ const PORTS=[3000,3001,3100,3101,3200,3201];
 function runFixture(){
  const config=readRuntimeConfig();
  let databaseEnvironment=process.env.NITEFALL_FIXTURE_DATABASE_ENV||config.name;
+ const traceFile=process.env.NITEFALL_FIXTURE_TRACE;
+ const record=event=>{if(traceFile)fs.appendFileSync(traceFile,event+'\n');};
  process.on('message',msg=>{
   if(msg?.type==='fixture-db-identity'){
    databaseEnvironment=msg.environment;
@@ -49,17 +51,21 @@ function runFixture(){
  // Exercise actual server wiring on ephemeral loopback ports, with no real PostgreSQL driver connections.
  const listen=http.Server.prototype.listen;
  http.Server.prototype.listen=function(port,address,ready){
+  record('listen');
   assert.ok(PORTS.includes(port));assert.equal(address,'127.0.0.1');
   this.once('listening',()=>process.send({requested:port,port:this.address().port}));
   return listen.call(this,0,address,ready);
  };
  const sessions=new Map();
+ let poolCount=0;
  if(config.name!=='development')sessions.set(hashToken(legacyToken).toString('hex'),fixtureId);
  require('pg').Pool=class extends EventEmitter{
   constructor(db){
    super();assert.equal(db.host,'127.0.0.1');assert.equal(db.port,config.dbPort);this.user=db.user;
+   this.fixtureId=++poolCount;
   }
   async query(sql,args=[]){
+   record('query');
    if(sql.includes('environment_identity')){
     return {rows:[{db:'nitefall',role:this.user,port:config.dbPort,environment:databaseEnvironment}]};
    }
@@ -78,10 +84,15 @@ function runFixture(){
   }
   async connect(){return this;}
   release(){}
-  async end(){}
+  async end(){record('pool-'+this.fixtureId+'-closed');}
  };
- process.once('disconnect',()=>process.kill(process.pid,'SIGINT'));
+ // Managed children own disconnect handling, including a self-disconnect
+ // after startup failure. The parent handles teardown of its fixtures.
  require('../server');
+ if(traceFile){
+  record('waiting-for-owner');
+  process.send({type:'fixture-waiting-for-owner'});
+ }
 }
 
 function request(port,headers,url,method='GET',body){
@@ -208,22 +219,55 @@ async function main(){
  await checkTurnIsolation(profile.beta);
 
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nitefall-hosted-beta-')),children=[];
- const start=async (name,env=envs[name])=>{
+ const spawnFixture=(name,env)=>{
   const child=fork(__filename,['--fixture'],{env:{...env,LOCALAPPDATA:path.join(dir,name),NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
    execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
-  if(env.NITEFALL_BETA_CONTROLLER==='1')child.send({type:'beta-application-owned'});
   const exited=once(child,'exit');
   children.push({child,exited});
+  return {child,exited};
+ };
+ const start=async (name,env=envs[name])=>{
+  const {child,exited}=spawnFixture(name,env);
   const ports=new Map(),deadline=AbortSignal.timeout(6000);
   const onMessage=msg=>ports.set(msg.requested,msg.port);
   const startupFailure=exited.then(([code,signal])=>{throw Error(`Fixture ${name} exited: ${code ?? signal}`);});
   child.on('message',onMessage);
   try{
+   if(env.NITEFALL_BETA_CONTROLLER==='1')child.send({type:'beta-application-owned'});
    while(ports.size<2)await Promise.race([startupFailure,once(child,'message',{signal:deadline})]);
    const cfg=readRuntimeConfig(env);
    return {app:ports.get(cfg.publicPort),admin:ports.get(cfg.adminPort),cfg,child};
   }finally{child.off('message',onMessage);}
  };
+ async function checkStartupFailure(ownerPresent){
+  const name=ownerPresent?'failed':'orphan';
+  const traceFile=path.join(dir,name+'.trace');
+  const {child}=spawnFixture(name,{...envs.beta,NITEFALL_BETA_CONTROLLER:'1',NITEFALL_FIXTURE_TRACE:traceFile,
+   NITEFALL_FIXTURE_DATABASE_ENV:ownerPresent?'production':'beta'});
+  const trace=()=>fs.existsSync(traceFile)?fs.readFileSync(traceFile,'utf8').trim().split('\n'):[];
+  const deadline=AbortSignal.timeout(6000),poolsClosed=['pool-1-closed','pool-2-closed'];
+  const exited=once(child,'exit',{signal:deadline});
+  let atDisconnect;
+  child.once('disconnect',()=>{atDisconnect=trace();});
+  const finished=ownerPresent?Promise.all([exited,once(child,'disconnect',{signal:deadline})]).then(([result])=>result):exited;
+  const waiting=once(child,'message',{signal:deadline});
+  const first=await Promise.race([
+   waiting.then(([msg])=>msg.type),
+   finished.then(([code,signal])=>`exited: ${code ?? signal}`)
+  ]);
+  assert.equal(first,'fixture-waiting-for-owner');
+  assert.deepEqual(trace(),['waiting-for-owner']);
+  if(ownerPresent)child.send({type:'beta-application-owned'});
+  else child.disconnect();
+  const result=await finished.catch(err=>{
+   if(deadline.aborted)throw Error(`Fixture ${name} did not complete startup cleanup (IPC=${child.connected}, events=${trace().join(', ')}).`,{cause:err});
+   throw err;
+  });
+  assert.deepEqual(result,[1,null]);
+  const expected=['waiting-for-owner',...(ownerPresent?['query']:[]),...poolsClosed];
+  assert.deepEqual(trace(),expected,'Both pools close without opening a listener');
+  if(ownerPresent)assert.deepEqual(atDisconnect,expected,'Startup rejection closes both pools before releasing IPC');
+ }
  try{
   const [beta,prod,dev]=await Promise.all([start('beta',{...envs.beta,NITEFALL_BETA_CONTROLLER:'1'}),start('production'),start('development')]);
   assert.equal(await probePrivateReadiness(beta.child,AbortSignal.timeout(500),'beta'),true);
@@ -328,23 +372,8 @@ async function main(){
   for(let i=1;i<30;i++)assert.equal((await request(beta.app,betaHeaders,'/api/session','POST')).status,201);
   assert.equal((await request(beta.app,betaHeaders,'/api/session','POST')).status,429);
   assert.equal((await request(prod.app,local(prod),'/api/session','POST')).status,201);
-  const failed=fork(__filename,['--fixture'],{env:{...envs.beta,LOCALAPPDATA:path.join(dir,'failed'),
-   NITEFALL_BETA_CONTROLLER:'1',NITEFALL_FIXTURE_DATABASE_ENV:'production',NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
-   execArgv:[],stdio:['ignore','ignore','ignore','ipc']});
-  const exit=once(failed,'exit');
-  children.push({child:failed,exited:exit});
-  failed.send({type:'beta-application-owned'});
-  assert.deepEqual(await once(failed,'exit',{signal:AbortSignal.timeout(6000)}),[1,null]);
-  const orphan=fork(__filename,['--fixture'],{env:{...envs.beta,LOCALAPPDATA:path.join(dir,'orphan'),
-   NITEFALL_BETA_CONTROLLER:'1',NITEFALL_FIXTURE_KEYS:JSON.stringify([jwk])},
-   execArgv:[],stdio:['ignore','ignore','ignore','ipc']});
-  const orphanExit=once(orphan,'exit');
-  children.push({child:orphan,exited:orphanExit});
-  const messages=[];
-  orphan.on('message',message=>messages.push(message));
-  orphan.disconnect();
-  await once(orphan,'exit',{signal:AbortSignal.timeout(6000)});
-  assert.equal(messages.some(message=>message.requested===3200||message.requested===3201),false);
+  await checkStartupFailure(true);
+  await checkStartupFailure(false);
   assert.equal((await request(prod.app,local(prod),'/api/health')).status,200);
   const legacy=await start('legacy',{...envs.production,...betaSettings});
   const legacyHeaders={...betaHeaders,'Cf-Access-Jwt-Assertion':'synthetic.fixture.assertion',
@@ -359,7 +388,7 @@ async function main(){
   }
   fs.rmSync(dir,{recursive:true,force:true});
  }
- console.log('PASS: beta configuration, database identity, Access rotation and transport rejection, isolated sessions, admin and TURN budgets, and legacy beta compatibility.');
+ console.log('PASS: beta configuration, database identity, Access rotation and transport rejection, isolated sessions, admin and TURN budgets, beta startup cleanup, and legacy beta compatibility.');
 }
 if(process.argv[2]==='--fixture')runFixture();
 else main().catch(err=>{console.error(err);process.exitCode=1;});

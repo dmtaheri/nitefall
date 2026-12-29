@@ -8,6 +8,7 @@ const {layout,operate,connect,close,withServer,binTools,readCredentials,readPlan
 const {assertIdentity,ledger}=require('../database-migrations');
 const {readRuntimeConfig,assertDatabaseIdentity}=require('../runtime-config');
 const {parseEnv,promisify}=require('node:util');
+const {absent}=require('../scripts/production-lock-recovery.cjs');
 
 const releaseSha='e'.repeat(40);
 const originalPlan=readPlan(path.resolve(__dirname,'..'));
@@ -227,8 +228,12 @@ async function main(){
    assert.ok(names.every(name=>/^nitefall-\d{8}-\d{9}Z\.dump(?:\.sha256|\.manifest\.json)?$/.test(name)));
   }
   await assert.rejects(withServer(p,tools,async()=>{
+   const postmasterPid=Number(fs.readFileSync(path.join(p.data,'postmaster.pid'),'utf8').split(/\r?\n/,1)[0]);
+   assert.ok(Number.isSafeInteger(postmasterPid)&&postmasterPid>0);
    await promisify(execFile)(tools.pg_ctl,['-D',p.data,'-m','fast','-w','-t','30','stop'],{windowsHide:true,timeout:35000});
-   await delay(50);
+   // pg_ctl waits for PID-file removal. Wait for the fixture process itself.
+   const signal=AbortSignal.timeout(5000);
+   while(!absent(postmasterPid))await delay(20,undefined,{signal});
   }),/beta-postgres-exited-before-shutdown/);
   assert.equal(fs.existsSync(path.join(p.data,'postmaster.pid')),false);
 
