@@ -85,10 +85,15 @@ async function ledger(c){
  r.rows.forEach(record);if(r.rows.length>1001)fail('invalid-migration-ledger');return r.rows;
 }
 async function assertIdentity(c,{environment='production',port=55432,role='postgres',dataDirectory}={}){
- const {rows}=await c.query("SELECT current_database() AS db,current_user AS role,inet_server_port() AS port,environment,current_setting('data_directory') AS data FROM nitefall.environment_identity WHERE singleton=true");
+ const {rows}=await c.query(environment==='beta'?
+  'SELECT current_database() AS db,current_user AS role,inet_server_port() AS port,environment,nitefall.beta_data_directory() AS data FROM nitefall.environment_identity WHERE singleton=true':
+  "SELECT current_database() AS db,current_user AS role,inet_server_port() AS port,environment,current_setting('data_directory') AS data FROM nitefall.environment_identity WHERE singleton=true");
  const r=rows[0];
  if(rows.length!==1||r.db!=='nitefall'||r.role!==role||Number(r.port)!==port||r.environment!==environment)fail('database-identity-mismatch');
- if(dataDirectory&&(typeof r.data!=='string'||path.resolve(r.data).toLowerCase()!==path.resolve(dataDirectory).toLowerCase()))fail('database-directory-mismatch');
+ if(dataDirectory){
+  const normalize=p=>process.platform==='win32'||environment!=='beta'?path.resolve(p).toLowerCase():path.resolve(p);
+  if(typeof r.data!=='string'||normalize(r.data)!==normalize(dataDirectory))fail('database-directory-mismatch');
+ }
 }
 async function migrate({client:c,plan,releaseSha,approved=false,allowAhead=false,backup,identity,cancelled=()=>false,onStage=()=>{}}){
  if(!SHA.test(releaseSha))fail('invalid-release');

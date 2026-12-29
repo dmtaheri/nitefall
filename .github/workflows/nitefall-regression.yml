@@ -103,3 +103,5 @@ jobs:
           node integration/cloudflare-beta-test.cjs
           node integration/cloudflare-named-test.cjs
           node integration/private-beta-window-test.cjs
+      - name: Verify isolated hosted beta provisioning
+        run: node tests/beta-provisioning.cjs --postgres /usr/lib/postgresql/16/bin
